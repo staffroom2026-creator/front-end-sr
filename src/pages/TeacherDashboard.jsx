@@ -20,7 +20,7 @@ import {
   FiMapPin, FiEye, FiZap, FiHome, FiCpu, FiBookmark, FiMap, FiFilter, FiCheck, FiChevronDown, FiClock,
   FiBook, FiShare2, FiLink, FiArrowLeft, FiArrowRight, FiCheckCircle, FiDollarSign, FiCreditCard, FiSend, FiCalendar, FiAlertTriangle,
   FiUser, FiEdit2, FiTrash2, FiX, FiRotateCw, FiShield, FiAward, FiDownload, FiUpload, FiLock, FiVideo,
-  FiGlobe, FiEyeOff, FiInfo, FiKey, FiMonitor, FiSmartphone, FiLogOut, FiMoreHorizontal, FiMoreVertical, FiBarChart2, FiUsers, FiCopy, FiSliders
+  FiGlobe, FiEyeOff, FiInfo, FiKey, FiMonitor, FiSmartphone, FiLogOut, FiMoreHorizontal, FiMoreVertical, FiBarChart2, FiUsers, FiCopy, FiSliders, FiAlertCircle
 } from 'react-icons/fi';
 
 const COVER_LETTER_MAX_LENGTH = 3000;
@@ -540,6 +540,8 @@ export default function TeacherDashboard() {
   const [applications, setApplications] = useState([]);
   const [selectedTeacherInvitation, setSelectedTeacherInvitation] = useState(null);
   const [invitationResponseMessage, setInvitationResponseMessage] = useState('');
+  const [showInvitationDeclineModal, setShowInvitationDeclineModal] = useState(false);
+  const [showInterviewAcceptedModal, setShowInterviewAcceptedModal] = useState(false);
   const [invitationDetailLoading, setInvitationDetailLoading] = useState(false);
   const [showRescheduleInterviewForm, setShowRescheduleInterviewForm] = useState(false);
   const [rescheduleInterviewDraft, setRescheduleInterviewDraft] = useState({ date: '', time: '', message: '' });
@@ -1337,6 +1339,9 @@ export default function TeacherDashboard() {
         : action === 'decline'
           ? 'Your response has been sent to the school.'
           : 'Your request for another interview time has been sent to the school.');
+      if (action === 'accept' && invitation.kind === 'interview') {
+        setShowInterviewAcceptedModal(true);
+      }
       setShowRescheduleInterviewForm(false);
     } catch (error) {
       setInvitationResponseMessage(profileApiErrorMessage(error, 'Unable to send your response.'));
@@ -1406,6 +1411,24 @@ export default function TeacherDashboard() {
     const interviewMode = String(interview.mode || payload.interview_mode || (interviewLink ? 'online' : interviewVenue ? 'in-person' : '')).toLowerCase();
     const schoolCampus = school.campus || school.campus_name || payload.campus || payload.campus_name || '';
     const schoolDescription = school.description || payload.school_description || '';
+    const schoolProfileImagePath = school.profile_image
+      || school.profile_image_url
+      || school.school_profile_image
+      || school.school_profile_image_url
+      || school.profile_photo
+      || school.profile_photo_url
+      || school.logo_url
+      || school.school_logo
+      || school.logo
+      || school.avatar_url
+      || school.profile_picture
+      || payload.school_profile_image
+      || payload.profile_image
+      || payload.school_logo
+      || payload.logo_url
+      || school.cover_image
+      || '';
+    const schoolProfileImage = toTeacherAssetUrl(schoolProfileImagePath) || schoolCampusImage;
     const interviewMessage = payload.personal_note || payload.invitation_message || payload.message || invitation.details || '';
     const mapLocation = interviewVenue || school.address || school.location || invitation.schoolLocation || '';
     const checklistItems = Array.isArray(payload.interview_checklist) && payload.interview_checklist.length
@@ -1418,6 +1441,9 @@ export default function TeacherDashboard() {
     const dateLabel = invitation.expiresAt
       ? invitation.expiresAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
       : '';
+    const displayInvitationId = invitationId.length > 12
+      ? `${invitationId.slice(0, 8)}…${invitationId.slice(-4)}`
+      : invitationId;
     const schoolInitials = String(invitation.school).trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
     return (
@@ -1429,7 +1455,13 @@ export default function TeacherDashboard() {
           }}>
             <FiArrowLeft size={14} /> Back to Invitations
           </button>
-          <span className="td-invitation-id"><i /> {isActive ? 'Invitation Active' : invitation.status || 'Invitation Closed'}{invitationId ? ` · ID: ${invitationId}` : ''}</span>
+          <span
+            className="td-invitation-id"
+            title={invitationId ? `Full invitation ID: ${invitationId}` : undefined}
+            aria-label={`${isActive ? 'Invitation Active' : invitation.status || 'Invitation Closed'}${invitationId ? ` · Full ID: ${invitationId}` : ''}`}
+          >
+            <i /> {isActive ? 'Invitation Active' : invitation.status || 'Invitation Closed'}{displayInvitationId ? ` · ID: ${displayInvitationId}` : ''}
+          </span>
         </div>
 
         <header className="td-invitation-detail-heading">
@@ -1567,7 +1599,7 @@ export default function TeacherDashboard() {
               <aside className="td-interview-invitation-aside">
                 <section className="td-interview-school-profile-card">
                   <div className="td-interview-school-cover">
-                    <img src={toTeacherAssetUrl(school.logo_url || school.profile_image || school.cover_image || '') || schoolCampusImage} alt={`${invitation.school} campus`} />
+                    <img src={schoolProfileImage} alt={`${invitation.school} profile`} />
                     <span><FiMapPin size={10} /> {schoolCampus || 'Campus view'}</span>
                   </div>
                   <div className="td-interview-school-profile-body">
@@ -1623,7 +1655,9 @@ export default function TeacherDashboard() {
                     <span><FiCalendar size={12} /> Received {invitation.receivedAt}</span>
                   </div>
                   <div className="td-invitation-detail-badges">
-                    <span className="td-invitation-status">{invitationStatusLabel}</span>
+                    <span className={`td-invitation-status ${invitation.isHistory ? `td-invitation-status--history ${rawInvitationStatus.replace(/\s+/g, '-')}` : ''}`}>
+                      {invitationStatusLabel}
+                    </span>
                     {dateLabel && <small><FiClock size={11} /> Expires: {dateLabel}</small>}
                   </div>
                 </div>
@@ -1676,7 +1710,7 @@ export default function TeacherDashboard() {
                   }} disabled={!isActive || invitationDetailLoading || invitationActionLoading}>
                     <FiCheckCircle size={15} /> Apply for this role <FiArrowRight size={15} />
                   </button>
-                  <button type="button" className="td-invitation-decline-button" onClick={() => handleInvitationResponse('decline')} disabled={!isActive || invitationDetailLoading || invitationActionLoading}>
+                  <button type="button" className="td-invitation-decline-button" onClick={() => setShowInvitationDeclineModal(true)} disabled={!isActive || invitationDetailLoading || invitationActionLoading}>
                     <FiX size={15} /> {invitationActionLoading ? 'Sending…' : 'Decline invitation'}
                   </button>
                 </div>
@@ -1721,6 +1755,127 @@ export default function TeacherDashboard() {
               <div><span><FiShield size={15} /></span><strong>Staffroom verified</strong><p>Institution information is shown when supplied with the invitation.</p></div>
             </div>
           </>
+        )}
+        {showInvitationDeclineModal && (
+          <div
+            className="td-invitation-decline-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setShowInvitationDeclineModal(false);
+            }}
+          >
+            <section
+              className="td-invitation-decline-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="td-invitation-decline-title"
+              aria-describedby="td-invitation-decline-description"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setShowInvitationDeclineModal(false);
+              }}
+            >
+              <button
+                type="button"
+                className="td-invitation-decline-close"
+                onClick={() => setShowInvitationDeclineModal(false)}
+                aria-label="Close decline confirmation"
+                autoFocus
+              >
+                <FiX size={16} />
+              </button>
+              <span className="td-invitation-decline-icon"><FiTrash2 size={18} /></span>
+              <h2 id="td-invitation-decline-title">Decline invitation?</h2>
+              <p id="td-invitation-decline-description">
+                Are you sure you want to decline {invitation.school}&apos;s invitation to apply for the {role} role?
+              </p>
+              <div className="td-invitation-decline-modal-actions">
+                <button type="button" className="td-invitation-keep-button" onClick={() => setShowInvitationDeclineModal(false)}>
+                  Keep invitation
+                </button>
+                <button
+                  type="button"
+                  className="td-invitation-confirm-decline-button"
+                  disabled={invitationActionLoading}
+                  onClick={() => {
+                    setShowInvitationDeclineModal(false);
+                    void handleInvitationResponse('decline');
+                  }}
+                >
+                  <FiTrash2 size={13} /> {invitationActionLoading ? 'Declining…' : 'Decline invitation'}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+        {showInterviewAcceptedModal && (
+          <div
+            className="td-interview-accepted-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setShowInterviewAcceptedModal(false);
+            }}
+          >
+            <section
+              className="td-interview-accepted-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="td-interview-accepted-title"
+              aria-describedby="td-interview-accepted-description"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setShowInterviewAcceptedModal(false);
+              }}
+            >
+              <button
+                type="button"
+                className="td-interview-accepted-close"
+                onClick={() => setShowInterviewAcceptedModal(false)}
+                aria-label="Close interview acceptance confirmation"
+                autoFocus
+              >
+                <FiX size={15} />
+              </button>
+              <span className="td-interview-accepted-icon"><FiCheck size={20} /></span>
+              <h2 id="td-interview-accepted-title">Interview Accepted</h2>
+              <p id="td-interview-accepted-description">
+                You have successfully accepted the interview proposal with {invitation.school}.
+              </p>
+              <div className="td-interview-accepted-details">
+                <strong><FiCalendar size={13} /> Interview Details</strong>
+                <span>{role}</span>
+                <span><FiCalendar size={12} /> {interviewDateLabel}</span>
+                <span><FiClock size={12} /> {interviewTimeLabel}{interviewDuration > 0 ? ` (${interviewDuration} mins)` : ''}</span>
+                <span>
+                  {interviewMode === 'online' || interviewLink
+                    ? <><FiVideo size={12} /> Video interview{interview.platform ? ` via ${interview.platform}` : ''}</>
+                    : <><FiMapPin size={12} /> {interviewVenue || schoolCampus || 'Location to be confirmed'}</>}
+                </span>
+              </div>
+              <div className="td-interview-accepted-next">
+                <strong>What happens next?</strong>
+                <p>The school has been notified. Review your interview details and contact the school if you need to request a change.</p>
+              </div>
+              <button
+                type="button"
+                className="td-interview-accepted-view-button"
+                onClick={() => {
+                  setShowInterviewAcceptedModal(false);
+                  setSelectedTeacherInvitation(null);
+                  setActiveTab('dashboard');
+                }}
+              >
+                View in My Interviews <FiArrowRight size={13} />
+              </button>
+              <button
+                type="button"
+                className="td-interview-accepted-back-button"
+                onClick={() => {
+                  setShowInterviewAcceptedModal(false);
+                  setSelectedTeacherInvitation(null);
+                  setInvitationResponseMessage('');
+                }}
+              >
+                Back to Invitation Overview
+              </button>
+            </section>
+          </div>
         )}
       </Motion.div>
     );
@@ -3668,6 +3823,12 @@ export default function TeacherDashboard() {
     }
 
     const jobId = normalizeJobId(selectedJob.job_id || selectedJob.id);
+    const isDirectInvitationApplication = Boolean(
+      applicationReviewMode &&
+      selectedTeacherInvitation?.kind !== 'interview' &&
+      selectedTeacherInvitation?.invitationId &&
+      normalizeJobId(selectedTeacherInvitation.jobRecord?.job_id || selectedTeacherInvitation.jobRecord?.id) === jobId
+    );
     const coverLetterText = applicationForm.coverLetter.trim();
 
     if (coverLetterText.length > COVER_LETTER_MAX_LENGTH) {
@@ -3688,25 +3849,22 @@ export default function TeacherDashboard() {
       let payload;
       if (!applicationForm.useExistingCv && applicationForm.resumeFile) {
         payload = new FormData();
-        payload.append('cover_letter', coverLetterText);
+        if (coverLetterText) {
+          payload.append('cover_letter', coverLetterText);
+        }
         if (applicationForm.additionalInfo.trim()) {
           payload.append('additional_info', applicationForm.additionalInfo.trim());
         }
         payload.append('cv', applicationForm.resumeFile);
       } else {
         payload = {
-          cover_letter: coverLetterText,
+          ...(coverLetterText ? { cover_letter: coverLetterText } : {}),
           ...(applicationForm.additionalInfo.trim() ? { additional_info: applicationForm.additionalInfo.trim() } : {}),
         };
       }
 
       await applicationService.applyToJob(jobId, payload);
-      if (
-        applicationReviewMode &&
-        selectedTeacherInvitation?.kind !== 'interview' &&
-        selectedTeacherInvitation?.invitationId &&
-        normalizeJobId(selectedTeacherInvitation.jobRecord?.job_id || selectedTeacherInvitation.jobRecord?.id) === normalizeJobId(jobId)
-      ) {
+      if (isDirectInvitationApplication) {
         try {
           await teacherInvitationService.respond(selectedTeacherInvitation.invitationId, { action: 'accept' });
           setNotifications((current) => current.map((notification) => notification.id === selectedTeacherInvitation.notification?.id
@@ -3724,7 +3882,10 @@ export default function TeacherDashboard() {
       }
 
       setShowApplyModal(false);
-      if (applicationReviewMode) {
+      if (isDirectInvitationApplication) {
+        setApplicationReviewMode(false);
+        setActiveTab('application-submitted');
+      } else if (applicationReviewMode) {
         setApplicationReviewMode(false);
         setShowApplicationSuccessModal(true);
       } else {
@@ -14500,7 +14661,7 @@ export default function TeacherDashboard() {
         .td-invitation-note svg { flex: 0 0 auto; margin-top: 1px; color: #16803c; }
         .td-invitation-status--history { background: #eceeed; color: #686e6b; }
         .td-invitation-status--history.expired { background: #eceeed; color: #686e6b; }
-        .td-invitation-status--history.cancelled, .td-invitation-status--history.canceled, .td-invitation-status--history.rejected { background: #ffe4e1; color: #b6473d; }
+        .td-invitation-status--history.cancelled, .td-invitation-status--history.canceled, .td-invitation-status--history.declined, .td-invitation-status--history.rejected { background: #ffe4e1; color: #b6473d; }
         .td-invitation-status--history.applied, .td-invitation-status--history.accepted, .td-invitation-status--history.completed { background: #e9f8e9; color: #247a38; }
         .td-invitation-history-empty { padding: 15px; border: 1px dashed #dfe4e1; border-radius: 10px; color: #73797d; font-size: 11px; }
         .td-invitation-privacy { display: flex; align-items: center; gap: 12px; margin-top: 30px; padding: 15px; border: 1px solid #e8ebea; border-radius: 12px; background: #f0f1f0; }
@@ -14560,6 +14721,38 @@ export default function TeacherDashboard() {
         .td-invitation-apply-button:hover:not(:disabled) { background: #116b32; }
         .td-invitation-decline-button { padding: 0 10px; border: 1px solid transparent; background: transparent; color: #c62828; }
         .td-invitation-response-actions button:disabled { opacity: .5; cursor: not-allowed; }
+        .td-invitation-decline-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 16px; background: rgba(31, 35, 33, .42); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); }
+        .td-invitation-decline-modal { position: relative; width: min(340px, 100%); padding: 22px 18px 18px; border: 1px solid #edf0ed; border-radius: 11px; background: #fff; box-shadow: 0 18px 50px rgba(15, 23, 42, .2); text-align: center; }
+        .td-invitation-decline-close { position: absolute; top: 9px; right: 9px; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: #64706a; cursor: pointer; }
+        .td-invitation-decline-close:hover { background: #f1f3f1; }
+        .td-invitation-decline-icon { display: grid; place-items: center; width: 40px; height: 40px; margin: 0 auto 10px; border-radius: 50%; background: #fee2e2; color: #c62828; }
+        .td-invitation-decline-modal h2 { margin: 0 0 7px; color: #202124; font-size: 15px; line-height: 1.3; font-weight: 750; }
+        .td-invitation-decline-modal > p { margin: 0; color: #56615b; font-size: 10px; line-height: 1.55; }
+        .td-invitation-decline-modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 17px; }
+        .td-invitation-decline-modal-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 0 8px; border-radius: 6px; font-size: 9px; font-weight: 700; cursor: pointer; }
+        .td-invitation-keep-button { border: 1px solid #e5e7eb; background: #f3f4f4; color: #303632; }
+        .td-invitation-keep-button:hover { background: #e9ebea; }
+        .td-invitation-confirm-decline-button { border: 1px solid #c62828; background: #c62828; color: #fff; }
+        .td-invitation-confirm-decline-button:hover:not(:disabled) { border-color: #a91f1f; background: #a91f1f; }
+        .td-invitation-confirm-decline-button:disabled { opacity: .6; cursor: not-allowed; }
+        .td-interview-accepted-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 16px; background: rgba(31, 35, 33, .42); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); }
+        .td-interview-accepted-modal { position: relative; width: min(390px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px 16px 14px; border: 1px solid #edf0ed; border-radius: 11px; background: #fff; box-shadow: 0 18px 50px rgba(15, 23, 42, .2); text-align: center; }
+        .td-interview-accepted-close { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 25px; height: 25px; border: 0; border-radius: 50%; background: transparent; color: #64706a; cursor: pointer; }
+        .td-interview-accepted-close:hover { background: #f1f3f1; }
+        .td-interview-accepted-icon { display: grid; place-items: center; width: 40px; height: 40px; margin: 0 auto 9px; border-radius: 50%; background: #d9fbd0; color: #087c32; }
+        .td-interview-accepted-modal h2 { margin: 0 0 4px; color: #202124; font-size: 15px; line-height: 1.3; font-weight: 750; }
+        .td-interview-accepted-modal > p { margin: 0 auto 12px; max-width: 290px; color: #56615b; font-size: 9px; line-height: 1.5; }
+        .td-interview-accepted-details, .td-interview-accepted-next { display: grid; gap: 6px; padding: 11px; border-radius: 8px; background: #f0f1f0; text-align: left; }
+        .td-interview-accepted-details { margin-bottom: 8px; }
+        .td-interview-accepted-details > strong, .td-interview-accepted-next > strong { display: inline-flex; align-items: center; gap: 6px; color: #303632; font-size: 9px; }
+        .td-interview-accepted-details > span { display: inline-flex; align-items: flex-start; gap: 6px; color: #5d6661; font-size: 8px; line-height: 1.4; }
+        .td-interview-accepted-details > span svg, .td-interview-accepted-details > strong svg { flex: 0 0 auto; color: #16803c; }
+        .td-interview-accepted-next { margin-bottom: 11px; background: #f4f6f4; }
+        .td-interview-accepted-next p { margin: 0; color: #5d6661; font-size: 8px; line-height: 1.45; }
+        .td-interview-accepted-view-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 32px; border: 1px solid #16803c; border-radius: 6px; background: #16803c; color: #fff; font-size: 9px; font-weight: 700; cursor: pointer; }
+        .td-interview-accepted-view-button:hover { border-color: #116b32; background: #116b32; }
+        .td-interview-accepted-back-button { margin-top: 8px; padding: 4px 8px; border: 0; background: transparent; color: #59635e; font-size: 8px; cursor: pointer; }
+        .td-interview-accepted-back-button:hover { color: #16803c; text-decoration: underline; }
         .td-invitation-detail-aside { display: flex; flex-direction: column; gap: 12px; }
         .td-invitation-school-cover { position: relative; display: flex; align-items: flex-end; height: 78px; padding: 9px; border-radius: 11px 11px 0 0; background: linear-gradient(135deg, #e8ece9, #dce5df); }
         .td-invitation-school-cover > span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px; background: rgba(67, 76, 70, .38); color: #fff; font-size: 8px; }
