@@ -29,6 +29,10 @@ import {
   FiMail,
   FiUserCheck,
   FiX,
+  FiSearch,
+  FiRefreshCw,
+  FiActivity,
+  FiChevronDown,
 } from 'react-icons/fi';
 
 const navItems = [
@@ -49,6 +53,7 @@ const schoolFilters = ['All Schools', 'Active', 'Suspended', 'Recently Joined'];
 const SCHOOLS_PER_PAGE = 5;
 const teacherFilters = ['All Teachers', 'Active', 'Suspended', 'Recently Joined'];
 const TEACHERS_PER_PAGE = 3;
+const AUDIT_LOG_PER_PAGE = 20;
 
 const roleIcons = {
   'Super Admin': FiShield,
@@ -381,6 +386,13 @@ export default function InternalAdminDashboard() {
   const [notifications, setNotifications] = useState([]);
   const [settings, setSettings] = useState([]);
   const [auditLog, setAuditLog] = useState([]);
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPagination, setAuditPagination] = useState({});
+  const [auditLoading, setAuditLoading] = useState(true);
+  const [auditError, setAuditError] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [expandedAuditId, setExpandedAuditId] = useState(null);
+  const [auditRefreshKey, setAuditRefreshKey] = useState(0);
   const [pagination, setPagination] = useState({ jobs: {}, schools: {}, teachers: {}, admins: {} });
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -491,22 +503,42 @@ export default function InternalAdminDashboard() {
   useEffect(() => {
     const loadSecondaryData = async () => {
       try {
-        const [reportsResponse, notificationsResponse, settingsResponse, auditResponse] = await Promise.all([
+        const [reportsResponse, notificationsResponse, settingsResponse] = await Promise.all([
           internalAdminService.getReports({ page: 1, per_page: 20 }),
           internalAdminService.getNotifications({ page: 1, per_page: 20 }),
           internalAdminService.getSettings(),
-          internalAdminService.getAuditLog({ page: 1, per_page: 20 }),
         ]);
         setReports(collection(unwrap(reportsResponse), ['reports', 'items']));
         setNotifications(collection(unwrap(notificationsResponse), ['notifications', 'items']));
         setSettings(collection(unwrap(settingsResponse), ['settings', 'items']));
-        setAuditLog(collection(unwrap(auditResponse), ['audit_log', 'audit', 'items']));
       } catch (error) {
         setActionError(apiErrorMessage(error, 'Some internal admin modules could not be loaded.'));
       }
     };
     loadSecondaryData();
   }, []);
+
+  useEffect(() => {
+    let isCurrentRequest = true;
+    const loadAuditLog = async () => {
+      setAuditLoading(true);
+      setAuditError('');
+      try {
+        const response = await internalAdminService.getAuditLog({ page: auditPage, per_page: AUDIT_LOG_PER_PAGE });
+        const payload = unwrap(response);
+        if (isCurrentRequest) {
+          setAuditLog(collection(payload, ['audit_log', 'audit', 'items']));
+          setAuditPagination(pageData(payload));
+        }
+      } catch (error) {
+        if (isCurrentRequest) setAuditError(apiErrorMessage(error, 'Unable to load audit records.'));
+      } finally {
+        if (isCurrentRequest) setAuditLoading(false);
+      }
+    };
+    loadAuditLog();
+    return () => { isCurrentRequest = false; };
+  }, [auditPage, auditRefreshKey]);
 
   const runAction = async (action, successMessage) => {
     setActionError('');
@@ -624,6 +656,31 @@ export default function InternalAdminDashboard() {
   };
   const selectedRoleMatrix = addAdminForm.permissions?.matrix || buildPermissionMatrixForRole(addAdminForm.role);
   const adminTotalPages = Number(pagination.admins.last_page || 1);
+  const auditTotalPages = Math.max(1, Number(auditPagination.last_page || 1));
+  const auditTotal = Number(auditPagination.total ?? auditLog.length);
+  const normalizedAuditLabel = (value) => String(value || '').replace(/[._-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const auditQuery = auditSearch.trim().toLowerCase();
+  const visibleAuditLog = auditLog.filter((entry) => {
+    if (!auditQuery) return true;
+    const searchable = [
+      entry.action,
+      entry.event,
+      entry.description,
+      entry.entity_type,
+      entry.entity_id,
+      entry.actor_name,
+      entry.admin_name,
+      entry.user_name,
+      entry.actor?.name,
+      entry.actor?.email,
+    ].filter(Boolean).join(' ').toLowerCase();
+    return searchable.includes(auditQuery);
+  });
+  const formatAuditTimestamp = (value) => {
+    if (!value) return 'Date not provided';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  };
   const visibleAdmins = adminRows;
   const overviewStats = [
     { label: 'Total Teachers', value: overview.stats?.total_teachers ?? 0, note: 'Total teacher accounts', tone: 'neutral', icon: FiUsers },
@@ -767,20 +824,6 @@ export default function InternalAdminDashboard() {
           <main className="internal-admin-content">
             {isLoading && <div className="internal-admin-loading" role="status">Loading dashboard data...</div>}
             {(loadError || actionError) && <div className="internal-admin-error" role="alert">{loadError || actionError}</div>}
-            {activeTab !== 'job-review' && activeTab !== 'school-profile' && activeTab !== 'teacher-profile' && activeTab !== 'admin-management' && activeTab !== 'add-admin' && activeTab !== 'settings' && <div className="internal-admin-overview-header">
-              <div>
-                <div className="internal-admin-breadcrumb">Dashboard / {activeTabLabel}</div>
-                <h1>{activeTab === 'jobs' ? 'All Jobs' : activeTabLabel === 'Dashboard' ? 'Overview' : activeTabLabel}</h1>
-                <p>
-                  {activeTab === 'jobs'
-                    ? 'View all jobs submitted through Staffroom.'
-                    : activeTab === 'overview'
-                    ? 'Monitor Staffroom activity and review job submissions.'
-                    : `Manage Staffroom ${activeTabLabel.toLowerCase()} from this workspace.`}
-                </p>
-              </div>
-            </div>}
-
             {activeTab === 'job-review' && selectedJob ? (
               <JobReviewView job={selectedJob} onBack={() => { setSelectedJob(null); setActiveTab('jobs'); }} onModerate={moderateJob} />
             ) : activeTab === 'school-profile' && selectedSchool ? (
@@ -1681,13 +1724,117 @@ export default function InternalAdminDashboard() {
               </section>
             ) : activeTab === 'settings' ? (
               <InternalAdminSettings user={user} platformSettings={settings} onSavePlatformSetting={savePlatformSetting} onLogout={logout} />
+            ) : activeTab === 'audit-log' ? (
+              <section className="internal-admin-audit" aria-labelledby="internal-admin-audit-title">
+                <div className="internal-admin-audit-heading">
+                  <div>
+                    <div className="internal-admin-breadcrumb">Internal Admin <FiChevronRight size={12} /> Audit Log</div>
+                    <h2 id="internal-admin-audit-title">Audit Log</h2>
+                    <p>Review recorded actions across the Staffroom admin workspace.</p>
+                  </div>
+                  <button type="button" className="internal-admin-audit-refresh" onClick={() => setAuditRefreshKey((key) => key + 1)} disabled={auditLoading}>
+                    <FiRefreshCw size={15} className={auditLoading ? 'is-spinning' : ''} /> Refresh
+                  </button>
+                </div>
+
+                <div className="internal-admin-audit-summary" aria-label="Audit log summary">
+                  <div><span>Total recorded events</span><strong>{auditTotal.toLocaleString()}</strong></div>
+                  <div><span>Showing</span><strong>{visibleAuditLog.length} <small>of {auditLog.length} on this page</small></strong></div>
+                  <div className="internal-admin-audit-read-only"><FiShield size={17} /><span>Audit records are read only</span></div>
+                </div>
+
+                <div className="internal-admin-audit-panel">
+                  <div className="internal-admin-audit-toolbar">
+                    <label className="internal-admin-audit-search">
+                      <FiSearch size={16} />
+                      <input
+                        value={auditSearch}
+                        onChange={(event) => { setAuditSearch(event.target.value); setAuditPage(1); }}
+                        placeholder="Search this page by admin, action or record…"
+                        aria-label="Search audit records on this page"
+                      />
+                    </label>
+                    <span className="internal-admin-audit-page-label">{auditLoading ? 'Updating records…' : `Page ${Number(auditPagination.current_page || auditPage)} of ${auditTotalPages}`}</span>
+                  </div>
+
+                  {auditError ? (
+                    <div className="internal-admin-audit-state is-error" role="alert">
+                      <FiActivity size={20} />
+                      <div><strong>Audit records could not be loaded</strong><span>{auditError}</span></div>
+                      <button type="button" onClick={() => setAuditRefreshKey((key) => key + 1)}>Try again</button>
+                    </div>
+                  ) : auditLoading && !auditLog.length ? (
+                    <div className="internal-admin-audit-state" role="status"><FiRefreshCw size={19} className="is-spinning" /><span>Loading audit records…</span></div>
+                  ) : visibleAuditLog.length ? (
+                    <>
+                      <div className="internal-admin-audit-table" role="table" aria-label="Audit records">
+                        <div className="internal-admin-audit-table-head" role="row">
+                          <span role="columnheader">Date &amp; time</span>
+                          <span role="columnheader">Administrator</span>
+                          <span role="columnheader">Action</span>
+                          <span role="columnheader">Record</span>
+                          <span role="columnheader">Details</span>
+                        </div>
+                        {visibleAuditLog.map((entry, index) => {
+                          const rowKey = entry.audit_id || entry.id || `${entry.created_at || 'event'}-${index}`;
+                          const actor = entry.actor_name || entry.admin_name || entry.user_name || entry.actor?.name || entry.actor?.email || 'System';
+                          const action = entry.action || entry.event || 'Recorded activity';
+                          const entityType = entry.entity_type || entry.resource_type || entry.target_type || 'Platform';
+                          const entityId = entry.entity_id || entry.record_id || entry.target_id;
+                          const isExpanded = expandedAuditId === rowKey;
+                          const detailsText = entry.description || entry.message || entry.reason || entry.details;
+                          const oldValues = entry.old_values || entry.before || entry.changes?.before;
+                          const newValues = entry.new_values || entry.after || entry.changes?.after;
+                          const metadata = entry.metadata || entry.context;
+                          return (
+                            <div className={`internal-admin-audit-record ${isExpanded ? 'is-expanded' : ''}`} key={rowKey}>
+                              <div className="internal-admin-audit-table-row" role="row">
+                                <time role="cell" dateTime={entry.created_at || entry.timestamp || undefined}>{formatAuditTimestamp(entry.created_at || entry.timestamp)}</time>
+                                <span role="cell" className="internal-admin-audit-actor"><strong>{actor}</strong>{entry.actor_email && entry.actor_email !== actor && <small>{entry.actor_email}</small>}</span>
+                                <span role="cell"><span className="internal-admin-audit-action">{normalizedAuditLabel(action)}</span></span>
+                                <span role="cell" className="internal-admin-audit-resource"><strong>{normalizedAuditLabel(entityType)}</strong>{entityId && <small>ID: {entityId}</small>}</span>
+                                <span role="cell"><button type="button" className="internal-admin-audit-expand" aria-expanded={isExpanded} onClick={() => setExpandedAuditId(isExpanded ? null : rowKey)}>{isExpanded ? 'Hide' : 'View'} <FiChevronDown size={14} /></button></span>
+                              </div>
+                              {isExpanded && (
+                                <div className="internal-admin-audit-details">
+                                  {detailsText && <div className="internal-admin-audit-detail-item is-description"><span>Summary</span><p>{typeof detailsText === 'string' ? detailsText : JSON.stringify(detailsText, null, 2)}</p></div>}
+                                  {entry.actor_id && <div className="internal-admin-audit-detail-item"><span>Administrator ID</span><strong>{entry.actor_id}</strong></div>}
+                                  {entry.ip_address && <div className="internal-admin-audit-detail-item"><span>IP address</span><strong>{entry.ip_address}</strong></div>}
+                                  {entry.user_agent && <div className="internal-admin-audit-detail-item is-description"><span>Device / user agent</span><p>{entry.user_agent}</p></div>}
+                                  {oldValues && <div className="internal-admin-audit-detail-item is-json"><span>Previous values</span><pre>{JSON.stringify(oldValues, null, 2)}</pre></div>}
+                                  {newValues && <div className="internal-admin-audit-detail-item is-json"><span>New values</span><pre>{JSON.stringify(newValues, null, 2)}</pre></div>}
+                                  {metadata && <div className="internal-admin-audit-detail-item is-json"><span>Metadata</span><pre>{JSON.stringify(metadata, null, 2)}</pre></div>}
+                                  {!detailsText && !entry.actor_id && !entry.ip_address && !oldValues && !newValues && !metadata && <p className="internal-admin-audit-no-details">No additional details were included with this record.</p>}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="internal-admin-audit-footer">
+                        <span>Showing page {Number(auditPagination.current_page || auditPage)} of {auditTotalPages} · {auditTotal.toLocaleString()} total events</span>
+                        <div>
+                          <button type="button" disabled={auditLoading || auditPage <= 1} onClick={() => { setExpandedAuditId(null); setAuditPage((page) => Math.max(1, page - 1)); }}>Previous</button>
+                          <button type="button" disabled={auditLoading || auditPage >= auditTotalPages} onClick={() => { setExpandedAuditId(null); setAuditPage((page) => Math.min(auditTotalPages, page + 1)); }}>Next</button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="internal-admin-audit-state">
+                      <FiClipboard size={22} />
+                      <div><strong>{auditSearch ? 'No matching records' : 'No audit records yet'}</strong><span>{auditSearch ? 'Try another search term or clear the search.' : 'Admin actions will appear here as they are recorded.'}</span></div>
+                      {auditSearch && <button type="button" onClick={() => setAuditSearch('')}>Clear search</button>}
+                    </div>
+                  )}
+                </div>
+              </section>
             ) : (
               <section className="internal-admin-tab-placeholder">
                 <div className="internal-admin-placeholder-icon">
                   {React.createElement(navItems.find(([key]) => key === activeTab)?.[2] || FiGrid, { size: 22 })}
                 </div>
-                <h2>{activeTab === 'audit-log' ? 'Audit Log' : activeTabLabel}</h2>
-                {activeTab === 'audit-log' && auditLog.length ? auditLog.map((entry) => <p key={entry.audit_id || entry.id}>{entry.action} · {entry.entity_type} · {entry.created_at}</p>) : <p>No {activeTabLabel.toLowerCase()} data found.</p>}
+                <h2>{activeTabLabel}</h2>
+                <p>No {activeTabLabel.toLowerCase()} data found.</p>
               </section>
             )}
           </main>
@@ -1924,30 +2071,10 @@ export default function InternalAdminDashboard() {
           }
         }
 
-        .internal-admin-overview-header {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          margin-bottom: 20px;
-        }
-
         .internal-admin-breadcrumb {
           color: #68706c;
           font-size: 12px;
           margin-bottom: 12px;
-        }
-
-        .internal-admin-overview-header h1 {
-          margin: 0;
-          font-size: 28px;
-          letter-spacing: -0.02em;
-          line-height: 1.1;
-        }
-
-        .internal-admin-overview-header p {
-          margin: 8px 0 0;
-          color: #56605a;
-          font-size: 14px;
         }
 
         .internal-admin-tab-placeholder {
@@ -1984,6 +2111,335 @@ export default function InternalAdminDashboard() {
           margin: 0;
           font-size: 13px;
         }
+
+        .internal-admin-audit {
+          display: flex;
+          flex-direction: column;
+          gap: 18px;
+          min-width: 0;
+        }
+
+        .internal-admin-audit-heading {
+          display: flex;
+          align-items: flex-end;
+          justify-content: space-between;
+          gap: 18px;
+        }
+
+        .internal-admin-audit-heading .internal-admin-breadcrumb {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          margin-bottom: 8px;
+        }
+
+        .internal-admin-audit-heading h2 {
+          margin: 0;
+          font-size: 26px;
+          letter-spacing: -0.035em;
+        }
+
+        .internal-admin-audit-heading p {
+          margin: 6px 0 0;
+          color: var(--ia-muted);
+          font-size: 13px;
+        }
+
+        .internal-admin-audit-refresh,
+        .internal-admin-audit-footer button,
+        .internal-admin-audit-state button {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          min-height: 38px;
+          padding: 0 13px;
+          border: 1px solid #d8dfdb;
+          border-radius: 9px;
+          background: #ffffff;
+          color: #283630;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .internal-admin-audit-refresh:disabled,
+        .internal-admin-audit-footer button:disabled {
+          color: #9aa39e;
+          cursor: not-allowed;
+        }
+
+        .internal-admin-audit-summary {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 12px;
+        }
+
+        .internal-admin-audit-summary > div {
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          gap: 6px;
+          min-height: 78px;
+          padding: 14px 16px;
+          border: 1px solid var(--ia-line);
+          border-radius: 12px;
+          background: #ffffff;
+        }
+
+        .internal-admin-audit-summary span {
+          color: var(--ia-muted);
+          font-size: 12px;
+        }
+
+        .internal-admin-audit-summary strong {
+          color: var(--ia-text);
+          font-size: 21px;
+          letter-spacing: -0.03em;
+        }
+
+        .internal-admin-audit-summary strong small {
+          color: var(--ia-muted);
+          font-size: 11px;
+          font-weight: 500;
+          letter-spacing: 0;
+        }
+
+        .internal-admin-audit-summary .internal-admin-audit-read-only {
+          flex-direction: row;
+          align-items: center;
+          gap: 10px;
+          color: var(--ia-green);
+          background: #f0faf3;
+          border-color: #cdebd5;
+        }
+
+        .internal-admin-audit-read-only span {
+          color: #267345;
+          font-weight: 700;
+        }
+
+        .internal-admin-audit-panel {
+          min-width: 0;
+          padding: 16px;
+          border: 1px solid var(--ia-line);
+          border-radius: 14px;
+          background: #ffffff;
+          box-shadow: 0 1px 3px rgba(19, 31, 25, 0.04);
+        }
+
+        .internal-admin-audit-toolbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          margin-bottom: 14px;
+        }
+
+        .internal-admin-audit-search {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          width: min(100%, 440px);
+          min-height: 40px;
+          padding: 0 12px;
+          border: 1px solid #d8dfdb;
+          border-radius: 9px;
+          color: #69766f;
+        }
+
+        .internal-admin-audit-search:focus-within {
+          border-color: #62ae7c;
+          box-shadow: 0 0 0 3px rgba(23, 133, 61, 0.09);
+        }
+
+        .internal-admin-audit-search input {
+          width: 100%;
+          border: 0;
+          outline: 0;
+          background: transparent;
+          color: var(--ia-text);
+          font-size: 12px;
+        }
+
+        .internal-admin-audit-search input::placeholder { color: #89938d; }
+
+        .internal-admin-audit-page-label {
+          color: var(--ia-muted);
+          font-size: 12px;
+          white-space: nowrap;
+        }
+
+        .internal-admin-audit-table {
+          overflow-x: auto;
+          border: 1px solid #e2e8e3;
+          border-radius: 11px;
+        }
+
+        .internal-admin-audit-table-head,
+        .internal-admin-audit-table-row {
+          display: grid;
+          grid-template-columns: minmax(150px, 1.1fr) minmax(155px, 1fr) minmax(160px, 1.1fr) minmax(130px, 0.9fr) 76px;
+          align-items: center;
+          gap: 14px;
+          min-width: 780px;
+        }
+
+        .internal-admin-audit-table-head {
+          padding: 11px 14px;
+          border-bottom: 1px solid #e2e8e3;
+          background: #f7f9f7;
+          color: #78837d;
+          font-size: 10px;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+        }
+
+        .internal-admin-audit-record + .internal-admin-audit-record { border-top: 1px solid #edf0ed; }
+
+        .internal-admin-audit-table-row {
+          padding: 13px 14px;
+          color: #28312c;
+          font-size: 12px;
+        }
+
+        .internal-admin-audit-table-row time { color: #52615a; line-height: 1.45; }
+
+        .internal-admin-audit-actor,
+        .internal-admin-audit-resource {
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          min-width: 0;
+        }
+
+        .internal-admin-audit-actor strong,
+        .internal-admin-audit-resource strong {
+          overflow: hidden;
+          color: #29332e;
+          font-size: 12px;
+          font-weight: 700;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .internal-admin-audit-actor small,
+        .internal-admin-audit-resource small { color: #7a8580; font-size: 10px; }
+
+        .internal-admin-audit-action {
+          display: inline-flex;
+          max-width: 100%;
+          padding: 5px 8px;
+          border: 1px solid #d5ebdb;
+          border-radius: 6px;
+          background: #f0faf3;
+          color: #277445;
+          font-size: 11px;
+          font-weight: 700;
+          overflow-wrap: anywhere;
+        }
+
+        .internal-admin-audit-expand {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          padding: 5px 0;
+          border: 0;
+          background: transparent;
+          color: #187a3d;
+          font-size: 11px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .internal-admin-audit-expand svg { transition: transform 160ms ease; }
+        .internal-admin-audit-record.is-expanded .internal-admin-audit-expand svg { transform: rotate(180deg); }
+
+        .internal-admin-audit-details {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+          padding: 2px 14px 14px;
+          background: #fbfcfb;
+        }
+
+        .internal-admin-audit-detail-item {
+          min-width: 0;
+          padding: 11px 12px;
+          border: 1px solid #e5ebe6;
+          border-radius: 8px;
+          background: #ffffff;
+        }
+
+        .internal-admin-audit-detail-item > span {
+          display: block;
+          margin-bottom: 6px;
+          color: #7a8580;
+          font-size: 10px;
+          font-weight: 700;
+          letter-spacing: 0.05em;
+          text-transform: uppercase;
+        }
+
+        .internal-admin-audit-detail-item strong,
+        .internal-admin-audit-detail-item p { margin: 0; color: #35413a; font-size: 12px; line-height: 1.55; }
+
+        .internal-admin-audit-detail-item.is-description,
+        .internal-admin-audit-detail-item.is-json { grid-column: 1 / -1; }
+
+        .internal-admin-audit-detail-item pre {
+          max-height: 220px;
+          margin: 0;
+          overflow: auto;
+          color: #34433a;
+          font-size: 11px;
+          line-height: 1.5;
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
+        }
+
+        .internal-admin-audit-no-details {
+          grid-column: 1 / -1;
+          margin: 0;
+          color: var(--ia-muted);
+          font-size: 12px;
+        }
+
+        .internal-admin-audit-footer {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding-top: 14px;
+          color: var(--ia-muted);
+          font-size: 11px;
+        }
+
+        .internal-admin-audit-footer > div { display: flex; gap: 8px; }
+        .internal-admin-audit-footer button { min-height: 34px; padding: 0 11px; }
+
+        .internal-admin-audit-state {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 12px;
+          min-height: 180px;
+          padding: 20px;
+          color: #718078;
+          text-align: left;
+        }
+
+        .internal-admin-audit-state > div { display: flex; flex-direction: column; gap: 4px; }
+        .internal-admin-audit-state strong { color: #303d35; font-size: 13px; }
+        .internal-admin-audit-state span { color: #78847e; font-size: 12px; }
+        .internal-admin-audit-state.is-error { color: #b4473d; }
+        .internal-admin-audit-state.is-error strong { color: #9c392f; }
+        .internal-admin-audit-state.is-error button { margin-left: 8px; }
+
+        .is-spinning { animation: internal-admin-spin 900ms linear infinite; }
+
+        @keyframes internal-admin-spin { to { transform: rotate(360deg); } }
 
         .internal-admin-add-admin-flow {
           display: flex;
@@ -5248,6 +5704,16 @@ export default function InternalAdminDashboard() {
           .internal-admin-content {
             padding-top: 101px;
           }
+
+          .internal-admin-audit-heading { align-items: flex-start; flex-direction: column; }
+          .internal-admin-audit-summary { grid-template-columns: 1fr; }
+          .internal-admin-audit-toolbar { align-items: stretch; flex-direction: column; }
+          .internal-admin-audit-search { width: 100%; }
+          .internal-admin-audit-page-label { align-self: flex-end; }
+          .internal-admin-audit-details { grid-template-columns: 1fr; }
+          .internal-admin-audit-detail-item.is-description,
+          .internal-admin-audit-detail-item.is-json { grid-column: auto; }
+          .internal-admin-audit-footer { align-items: flex-start; flex-direction: column; }
 
           .internal-admin-stat-grid,
           .internal-admin-summary-grid,

@@ -19,8 +19,9 @@ import {
   FiFileText, FiMessageSquare, FiSettings, FiPlus,
   FiMapPin, FiEye, FiZap, FiHome, FiCpu, FiBookmark, FiMap, FiFilter, FiCheck, FiChevronDown, FiClock,
   FiBook, FiShare2, FiLink, FiArrowLeft, FiArrowRight, FiCheckCircle, FiDollarSign, FiCreditCard, FiSend, FiCalendar, FiAlertTriangle,
-  FiUser, FiEdit2, FiTrash2, FiX, FiRotateCw, FiShield, FiAward, FiDownload, FiUpload, FiLock, FiVideo,
-  FiGlobe, FiEyeOff, FiInfo, FiKey, FiMonitor, FiSmartphone, FiLogOut, FiMoreHorizontal, FiMoreVertical, FiBarChart2, FiUsers, FiCopy, FiSliders, FiAlertCircle
+  FiUser, FiEdit2, FiTrash2, FiX, FiXCircle, FiRotateCw, FiShield, FiAward, FiDownload, FiUpload, FiLock, FiVideo,
+  FiGlobe, FiEyeOff, FiInfo, FiKey, FiMonitor, FiSmartphone, FiLogOut, FiMoreHorizontal, FiMoreVertical, FiBarChart2, FiUsers, FiCopy, FiSliders, FiAlertCircle,
+  FiBookOpen, FiClipboard, FiSun, FiHelpCircle, FiPlusCircle
 } from 'react-icons/fi';
 
 const COVER_LETTER_MAX_LENGTH = 3000;
@@ -464,10 +465,185 @@ const applicationStatusLabel = (status) => {
 
 const getInterviewStart = (interview = {}) => {
   const date = interview.interview_date || interview.date;
-  const time = interview.interview_time || interview.time;
+  const time = String(interview.interview_time || interview.time || '').trim();
   if (!date || !time) return null;
-  const start = new Date(`${date}T${time}`);
+  const cleanTime = time.split(/[–—-]/, 1)[0].replace(/\s*\(?\b(WAT|UTC|GMT)\b\)?\s*$/i, '').trim();
+  const twelveHourTime = cleanTime.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+  let normalizedTime = cleanTime;
+  if (twelveHourTime) {
+    let hour = Number(twelveHourTime[1]) % 12;
+    if (twelveHourTime[3].toUpperCase() === 'PM') hour += 12;
+    normalizedTime = `${String(hour).padStart(2, '0')}:${twelveHourTime[2]}`;
+  }
+  const start = new Date(`${String(date).slice(0, 10)}T${normalizedTime}`);
   return Number.isNaN(start.getTime()) ? null : start;
+};
+
+const getInvitationInterview = (invitation = {}) => {
+  const payload = invitation.payload || {};
+  const interview = normalizeInterviewData(
+    invitation.application?.interview ||
+    payload.interview ||
+    payload.interview_details ||
+    payload,
+  ) || {};
+  return {
+    ...interview,
+    interview_date: interview.interview_date || payload.proposed_interview_date || payload.interview_date || '',
+    interview_time: interview.interview_time || payload.proposed_interview_time || payload.interview_time || '',
+  };
+};
+
+const getInterviewListCategory = (invitation = {}) => {
+  const interview = getInvitationInterview(invitation);
+  const status = [interview.status, invitation.status].filter(Boolean).join(' ').toLowerCase();
+  const response = String(interview.teacher_response || '').toLowerCase();
+  if (/cancel/.test(status) || response === 'declined') return 'cancelled';
+  if (/complete|attended/.test(status)) return 'completed';
+  const start = getInterviewStart(interview);
+  return start && start.getTime() < Date.now() ? 'completed' : 'upcoming';
+};
+
+const formatInterviewDateLabel = (value, options = {}) => {
+  if (!value) return 'Date to be confirmed';
+  const dateText = String(value).trim();
+  const date = /^\d{4}-\d{2}-\d{2}/.test(dateText)
+    ? new Date(`${dateText.slice(0, 10)}T00:00:00`)
+    : new Date(dateText);
+  if (Number.isNaN(date.getTime())) return dateText;
+  return new Intl.DateTimeFormat('en-GB', {
+    weekday: options.short ? 'short' : 'long',
+    day: 'numeric',
+    month: options.short ? 'short' : 'long',
+    year: 'numeric',
+  }).format(date);
+};
+
+const formatInterviewTimeLabel = (value) => {
+  if (!value) return 'Time to be confirmed';
+  const timeText = String(value).trim();
+  if (/am|pm|WAT|UTC|GMT/i.test(timeText)) return timeText;
+  const match = timeText.match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return timeText;
+  const date = new Date(2000, 0, 1, Number(match[1]), Number(match[2]));
+  return date.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' });
+};
+
+const getInterviewTimezoneSuffix = (interview = {}, time = '') => (
+  interview.timezone && !/WAT|UTC|GMT/i.test(String(time)) ? ` (${interview.timezone})` : ''
+);
+
+const formatDateInputValue = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const addBusinessDays = (date, count = 1) => {
+  const next = new Date(date);
+  next.setHours(0, 0, 0, 0);
+  let remaining = count;
+  while (remaining > 0) {
+    next.setDate(next.getDate() + 1);
+    if (next.getDay() !== 0 && next.getDay() !== 6) remaining -= 1;
+  }
+  return next;
+};
+
+const createSuggestedRescheduleOptions = (interviewStart) => {
+  const anchor = interviewStart ? new Date(interviewStart) : new Date();
+  const firstDay = addBusinessDays(anchor, 1);
+  const secondDay = addBusinessDays(firstDay, 1);
+  return [
+    { id: 'suggestion-1', date: formatDateInputValue(firstDay), time: '10:00', selected: false },
+    { id: 'suggestion-2', date: formatDateInputValue(firstDay), time: '14:00', selected: false },
+    { id: 'suggestion-3', date: formatDateInputValue(secondDay), time: '10:00', selected: false },
+  ];
+};
+
+const formatInterviewTimeRange = (startValue, duration = 45) => {
+  const match = String(startValue || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return formatInterviewTimeLabel(startValue);
+  const start = new Date(2000, 0, 1, Number(match[1]), Number(match[2]));
+  const end = new Date(start.getTime() + Math.max(15, Number(duration) || 45) * 60000);
+  const endValue = `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`;
+  return `${formatInterviewTimeLabel(startValue)} – ${formatInterviewTimeLabel(endValue)}`;
+};
+
+const interviewPreparationChecklist = [
+  { title: 'Review the job details and key requirements', description: 'Understand the role, teaching level, subject focus and what the school is looking for.' },
+  { title: 'Learn about the school', description: 'Familiarize yourself with the school’s background, values and learning environment.' },
+  { title: 'Prepare a short lesson demonstration (if required)', description: 'Plan a 10–15 minute lesson on a topic relevant to your subject and teaching level.' },
+  { title: 'Practise common interview questions', description: 'Think about how you will answer questions about your teaching approach and experience.' },
+  { title: 'Check your internet connection and device', description: 'Ensure you have a stable internet connection, working device, camera and microphone.' },
+  { title: 'Prepare any required documents', description: 'Have your CV, teaching certificates and other relevant documents ready.' },
+];
+
+const interviewPreparationTips = [
+  {
+    title: 'Understand the role and school',
+    description: 'Take time to review the job description, teaching level and subject focus. Learn about the school’s values, curriculum and what they are looking for in a teacher.',
+    points: ['Read the job details carefully.', 'Visit the school’s profile on Staffroom.', 'Think about how your skills and experience match what they need.', 'Be ready to explain why you are interested in the role.'],
+  },
+  {
+    title: 'Prepare examples from your experience',
+    description: 'Choose a few clear examples that show how you support learning and respond to challenges.',
+    points: ['Describe the situation and the action you took.', 'Explain how you adapted for different learners.', 'Share the outcome and what you learned.', 'Use specific examples from your classroom experience.'],
+  },
+  {
+    title: 'Prepare a lesson demonstration (if required)',
+    description: 'A short, well paced lesson can help the panel see how you engage learners and check understanding.',
+    points: ['Set one clear learning objective.', 'Plan an engaging introduction and guided practice.', 'Include a quick way to check student understanding.', 'Keep any materials simple and ready to share.'],
+  },
+  {
+    title: 'Communicate clearly and professionally',
+    description: 'Answer each question directly and give the panel enough detail to understand your approach.',
+    points: ['Pause briefly to organize your thoughts.', 'Keep your answers focused and honest.', 'Use a calm, confident speaking pace.', 'Ask for clarification when a question is unclear.'],
+  },
+  {
+    title: 'Check your interview arrangements',
+    description: 'Confirm the time, format and any instructions before the interview day.',
+    points: ['Add the interview to your calendar.', 'For a video interview, test your camera and microphone.', 'For an in person interview, confirm the venue and travel time.', 'Keep the school’s contact details nearby.'],
+  },
+];
+
+const interviewPracticeQuestions = [
+  {
+    question: 'Tell us about yourself and your teaching experience.',
+    intro: 'Use this question to give a short, clear overview of your background and what motivates you as a teacher. You can include:',
+    points: ['Your current or most recent teaching experience.', 'The subjects and teaching levels you have worked with.', 'Key skills or strengths that are relevant to this role.', 'What you enjoy about teaching and what you hope to achieve.'],
+  },
+  {
+    question: 'How do you make your subject engaging for students?',
+    intro: 'Explain how you connect classroom learning to students’ interests and everyday experiences. You can mention:',
+    points: ['Practical examples, demonstrations or problem solving.', 'Ways you invite students to participate.', 'How you adapt activities for different learning needs.', 'How you check that students understand the lesson.'],
+  },
+  {
+    question: 'How do you handle classroom behaviour challenges?',
+    intro: 'Show that you set clear expectations while treating learners with respect. Consider describing:',
+    points: ['How you build positive classroom relationships.', 'The routines and expectations you establish.', 'How you respond calmly and consistently.', 'When you work with families or colleagues for support.'],
+  },
+  {
+    question: 'How do you assess student progress?',
+    intro: 'Describe how you use different kinds of evidence to understand what students know and what they need next.',
+    points: ['Questions, observations and classwork during lessons.', 'Quizzes, projects or other formal assessments.', 'How you give useful feedback to students.', 'How assessment results shape your next lesson.'],
+  },
+  {
+    question: 'Why do you want to work at this school?',
+    intro: 'Connect your answer to the school and the role you are discussing.',
+    points: ['Something specific you learned about the school.', 'How its learning environment aligns with your values.', 'What you would contribute to the school community.', 'What you hope to learn and achieve in the role.'],
+  },
+  {
+    question: 'Do you have any questions for us?',
+    intro: 'Prepare a few thoughtful questions that help you understand the role and the school.',
+    points: ['Ask about the students and teaching team.', 'Ask what success in the role looks like.', 'Ask about curriculum resources or professional development.', 'Save questions about next steps for the end.'],
+  },
+];
+
+const loadInterviewChecklist = (key) => {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(`teacher-interview-checklist-${key}`) || 'null');
+    if (Array.isArray(saved) && saved.length === interviewPreparationChecklist.length) return saved.map(Boolean);
+  } catch {
+    // Use the starter checklist when browser storage is unavailable.
+  }
+  return [true, true, true, false, false, false];
 };
 
 const getApplicationDisplayStatus = (application = {}) => {
@@ -543,8 +719,38 @@ export default function TeacherDashboard() {
   const [showInvitationDeclineModal, setShowInvitationDeclineModal] = useState(false);
   const [showInterviewAcceptedModal, setShowInterviewAcceptedModal] = useState(false);
   const [invitationDetailLoading, setInvitationDetailLoading] = useState(false);
+  const [interviewInfoModal, setInterviewInfoModal] = useState('');
+  const [interviewWorkspacePage, setInterviewWorkspacePage] = useState('list');
+  const [invitationListMode, setInvitationListMode] = useState('interviews');
+  const [interviewListTab, setInterviewListTab] = useState('upcoming');
+  const [interviewListSearch, setInterviewListSearch] = useState('');
+  const [interviewListKind, setInterviewListKind] = useState('all');
+  const [interviewListSort, setInterviewListSort] = useState('newest');
+  const [interviewPreparationTab, setInterviewPreparationTab] = useState('checklist');
+  const [interviewExpandedPreparationItem, setInterviewExpandedPreparationItem] = useState(0);
+  const [interviewExpandedQuestion, setInterviewExpandedQuestion] = useState(0);
+  const [interviewChecklist, setInterviewChecklist] = useState({});
+  const [interviewCalendarMessage, setInterviewCalendarMessage] = useState('');
   const [showRescheduleInterviewForm, setShowRescheduleInterviewForm] = useState(false);
   const [rescheduleInterviewDraft, setRescheduleInterviewDraft] = useState({ date: '', time: '', message: '' });
+  const [rescheduleInterviewOptions, setRescheduleInterviewOptions] = useState([]);
+  const [interviewRescheduleModalOpen, setInterviewRescheduleModalOpen] = useState(false);
+  useEffect(() => {
+    if (!interviewInfoModal && !interviewRescheduleModalOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') {
+        setInterviewInfoModal('');
+        setInterviewRescheduleModalOpen(false);
+      }
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [interviewInfoModal, interviewRescheduleModalOpen]);
   const [, setCurrentTime] = useState(() => Date.now());
   const [applicationStatusFilter, setApplicationStatusFilter] = useState('all');
   const [applicationSearch, setApplicationSearch] = useState('');
@@ -1253,12 +1459,38 @@ export default function TeacherDashboard() {
       return first.receivedTimestamp - second.receivedTimestamp;
     });
   const previousInvitations = invitationItems.filter((invitation) => invitation.isHistory);
+  const activeSchoolInvitations = activeInvitations.filter((invitation) => invitation.kind !== 'interview');
+  const previousSchoolInvitations = previousInvitations.filter((invitation) => invitation.kind !== 'interview');
+  const interviewInvitations = invitationItems.filter((invitation) => invitation.kind === 'interview');
+  const visibleInterviewInvitations = interviewInvitations
+    .filter((invitation) => getInterviewListCategory(invitation) === interviewListTab)
+    .filter((invitation) => {
+      const interview = getInvitationInterview(invitation);
+      const mode = String(interview.mode || interview.format || (interview.meeting_link ? 'video' : interview.venue ? 'in-person' : '')).toLowerCase();
+      if (interviewListKind === 'video' && !/video|online|virtual/.test(mode)) return false;
+      if (interviewListKind === 'in-person' && !/in.?person|onsite|on.?site/.test(mode)) return false;
+      const query = interviewListSearch.trim().toLowerCase();
+      return !query || [invitation.school, invitation.role, invitation.details, interview.venue, interview.mode]
+        .filter(Boolean).some((value) => String(value).toLowerCase().includes(query));
+    })
+    .sort((first, second) => {
+      const firstStart = getInterviewStart(getInvitationInterview(first))?.getTime?.() || first.receivedTimestamp || 0;
+      const secondStart = getInterviewStart(getInvitationInterview(second))?.getTime?.() || second.receivedTimestamp || 0;
+      return interviewListSort === 'oldest' ? firstStart - secondStart : secondStart - firstStart;
+    });
 
   const openTeacherInvitation = async (invitation) => {
     setInvitationResponseMessage('');
+    setInterviewInfoModal('');
+    setInterviewRescheduleModalOpen(false);
     setShowRescheduleInterviewForm(false);
     setRescheduleInterviewDraft({ date: '', time: '', message: '' });
     setSelectedTeacherInvitation(invitation);
+    if (invitation?.kind === 'interview') {
+      setInterviewWorkspacePage('details');
+      setInterviewPreparationTab('checklist');
+      setInterviewCalendarMessage('');
+    }
     if (invitation?.notification && !invitation.notification.read) {
       handleMarkNotificationAsRead(invitation.notification.id);
     }
@@ -1304,14 +1536,28 @@ export default function TeacherDashboard() {
         if (!invitation.invitationId) throw new Error('The invitation ID is not available.');
         await teacherInvitationService.respond(invitation.invitationId, { action });
       }
-      const status = action === 'accept' ? 'accepted' : action === 'decline' ? 'declined' : 'reschedule_requested';
+      const status = action === 'decline'
+        ? 'declined'
+        : action === 'request_another_time'
+          ? 'reschedule_requested'
+          : 'accepted';
+      const interviewUpdate = action === 'request_another_time'
+        ? { requested_interview_date: extra.proposed_date, requested_interview_time: extra.proposed_time, reschedule_status: 'pending', reschedule_request: { proposed_date: extra.proposed_date, proposed_time: extra.proposed_time, status: 'pending' } }
+        : action === 'accept_proposed_time' || (action === 'accept' && extra.proposed_date)
+          ? { interview_date: extra.proposed_date, interview_time: extra.proposed_time, reschedule_status: 'approved', schedule_updated: true, school_proposed_interview_date: '', school_proposed_interview_time: '', alternative_interview_date: '', alternative_interview_time: '', alternative_proposal: {}, reschedule_proposal: {}, reschedule_request: {} }
+          : ['keep_current_time', 'withdraw_reschedule_request'].includes(action)
+            ? { reschedule_status: action === 'keep_current_time' ? 'declined' : 'withdrawn', school_proposed_interview_date: '', school_proposed_interview_time: '', alternative_interview_date: '', alternative_interview_time: '', alternative_proposal: {}, reschedule_proposal: {}, reschedule_request: {} }
+            : {};
       setSelectedTeacherInvitation((current) => current ? ({
         ...current,
         status,
         isHistory: true,
+        payload: invitation.kind === 'interview'
+          ? { ...(current.payload || {}), interview: { ...(current.payload?.interview || {}), ...interviewUpdate, teacher_response: status, status } }
+          : current.payload,
         application: current.application ? {
           ...current.application,
-          interview: { ...(current.application.interview || {}), teacher_response: status },
+          interview: { ...(current.application.interview || {}), ...interviewUpdate, teacher_response: status, status },
         } : current.application,
       }) : current);
       if (invitation.notification) {
@@ -1331,18 +1577,25 @@ export default function TeacherDashboard() {
       if (invitation.application) {
         const applicationId = invitation.application.application_id || invitation.application.id;
         setApplications((current) => current.map((application) => String(application.application_id || application.id) === String(applicationId)
-          ? { ...application, interview: { ...(application.interview || {}), teacher_response: status } }
+          ? { ...application, interview: { ...(application.interview || {}), ...interviewUpdate, teacher_response: status, status } }
           : application));
       }
       setInvitationResponseMessage(action === 'accept'
-        ? 'Your acceptance has been sent to the school.'
+        ? extra.proposed_date ? 'You accepted the school’s proposed interview time.' : 'Your acceptance has been sent to the school.'
         : action === 'decline'
           ? 'Your response has been sent to the school.'
-          : 'Your request for another interview time has been sent to the school.');
-      if (action === 'accept' && invitation.kind === 'interview') {
+          : action === 'request_another_time'
+            ? 'Your request for another interview time has been sent to the school.'
+            : action === 'accept_proposed_time'
+              ? 'You accepted the school’s proposed interview time.'
+              : action === 'keep_current_time'
+                ? 'You kept your current interview time.'
+                : 'Your reschedule request has been withdrawn.');
+      if (action === 'accept' && invitation.kind === 'interview' && !extra.proposed_date) {
         setShowInterviewAcceptedModal(true);
       }
       setShowRescheduleInterviewForm(false);
+      setInterviewRescheduleModalOpen(false);
     } catch (error) {
       setInvitationResponseMessage(profileApiErrorMessage(error, 'Unable to send your response.'));
     } finally {
@@ -1369,6 +1622,448 @@ export default function TeacherDashboard() {
       setSchoolProfileLoading(false);
     }
   };
+
+  const renderInterviewList = () => {
+    const interviewCounts = ['upcoming', 'completed', 'cancelled'].reduce((counts, category) => ({
+      ...counts,
+      [category]: interviewInvitations.filter((invitation) => getInterviewListCategory(invitation) === category).length,
+    }), {});
+    const tabLabels = { upcoming: 'Upcoming', completed: 'Completed', cancelled: 'Cancelled' };
+    const syncUpcomingInterviews = () => {
+      const events = interviewInvitations
+        .filter((invitation) => getInterviewListCategory(invitation) === 'upcoming')
+        .map((invitation) => {
+          const interview = getInvitationInterview(invitation);
+          const start = getInterviewStart(interview);
+          if (!start) return '';
+          const duration = Number(interview.duration_minutes || interview.duration || 45);
+          const end = new Date(start.getTime() + Math.max(15, duration) * 60000);
+          const formatDate = (date) => `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, '0')}${String(date.getUTCDate()).padStart(2, '0')}T${String(date.getUTCHours()).padStart(2, '0')}${String(date.getUTCMinutes()).padStart(2, '0')}00Z`;
+          const escapeText = (value) => String(value || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+          return ['BEGIN:VEVENT', `UID:${escapeText(invitation.key)}@staffroom`, `DTSTAMP:${formatDate(new Date())}`, `DTSTART:${formatDate(start)}`, `DTEND:${formatDate(end)}`, `SUMMARY:${escapeText(`${invitation.school} interview — ${invitation.role}`)}`, `LOCATION:${escapeText(interview.venue || interview.location || '')}`, 'END:VEVENT'].join('\r\n');
+        })
+        .filter(Boolean);
+      if (!events.length) {
+        setInterviewCalendarMessage('No upcoming interviews with a complete date and time are available to add.');
+        return;
+      }
+      const calendar = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Staffroom//Teacher Interviews//EN', ...events, 'END:VCALENDAR'].join('\r\n');
+      const file = new Blob([calendar], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'staffroom-upcoming-interviews.ics';
+      link.click();
+      URL.revokeObjectURL(url);
+      setInterviewCalendarMessage(`${events.length} upcoming ${events.length === 1 ? 'interview' : 'interviews'} added to your calendar file.`);
+    };
+
+    return (
+      <Motion.div variants={pageVariants} initial="hidden" animate="visible" className="td-interviews-page">
+        <header className="td-interviews-heading">
+          <div>
+            <h1>My Interviews</h1>
+            <p>Manage your scheduled interviews and view your interview history.</p>
+          </div>
+          <div className="td-interview-list-header-actions">
+            <button type="button" className="td-interview-calendar-button" onClick={syncUpcomingInterviews}>
+              <FiCalendar size={15} /> Sync Calendar
+            </button>
+          </div>
+        </header>
+
+        <div className="td-interview-list-toolbar">
+          <div className="td-interview-list-tabs" role="tablist" aria-label="Interview status">
+            {Object.entries(tabLabels).map(([key, label]) => (
+              <button type="button" key={key} role="tab" aria-selected={interviewListTab === key} className={interviewListTab === key ? 'is-active' : ''} onClick={() => setInterviewListTab(key)}>
+                {label} ({interviewCounts[key]})
+              </button>
+            ))}
+          </div>
+          <div className="td-interview-list-filters">
+            <label className="td-interview-search"><FiSearch size={15} /><input value={interviewListSearch} onChange={(event) => setInterviewListSearch(event.target.value)} placeholder="Search interviews..." aria-label="Search interviews" /></label>
+            <label className="td-interview-select-wrap"><FiFilter size={14} /><select value={interviewListKind} onChange={(event) => setInterviewListKind(event.target.value)} aria-label="Filter interview format"><option value="all">All Interviews</option><option value="video">Video interviews</option><option value="in-person">In-person interviews</option></select><FiChevronDown size={13} /></label>
+            <label className="td-interview-select-wrap"><FiSliders size={14} /><select value={interviewListSort} onChange={(event) => setInterviewListSort(event.target.value)} aria-label="Sort interviews"><option value="newest">Date (newest)</option><option value="oldest">Date (oldest)</option></select><FiChevronDown size={13} /></label>
+          </div>
+        </div>
+
+        <section className="td-interview-list-section">
+          <div className="td-interview-list-section-heading">
+            <div><h2>{tabLabels[interviewListTab]} Interviews</h2><p>{interviewListTab === 'upcoming' ? 'Your scheduled interviews. Get prepared and make a great impression.' : interviewListTab === 'completed' ? 'Review the interviews you have already attended.' : 'Interviews that were cancelled or declined.'}</p></div>
+          </div>
+
+          {visibleInterviewInvitations.length ? (
+            <div className="td-interview-list-cards">
+              {visibleInterviewInvitations.map((invitation) => {
+                const interview = getInvitationInterview(invitation);
+                const date = interview.interview_date || interview.date || '';
+                const time = interview.interview_time || interview.time || '';
+                const mode = String(interview.mode || interview.format || '');
+                const format = /video|online|virtual/i.test(mode) || interview.meeting_link ? 'Video interview' : /person|onsite|on-site/i.test(mode) || interview.venue ? 'In-person' : mode || 'Interview details pending';
+                const response = [interview.teacher_response, interview.status, invitation.status].filter(Boolean).join(' ').toLowerCase();
+                const confirmed = /accept|confirm|reschedule_requested/.test(response) || (!response && /shortlisted|interviewing/.test(String(invitation.application?.status || '').toLowerCase()));
+                const status = interviewListTab === 'cancelled' ? 'Cancelled' : interviewListTab === 'completed' ? 'Completed' : confirmed ? 'Confirmed' : 'Awaiting response';
+                return (
+                  <article className="td-interview-list-card" key={invitation.key}>
+                    <div className="td-interview-list-school-mark"><FiHome size={24} /></div>
+                    <div className="td-interview-list-card-copy">
+                      <div className="td-interview-list-school-title"><h3>{invitation.school}</h3>{(invitation.schoolDetails?.verified || invitation.schoolDetails?.is_verified || invitation.payload?.school_verified) && <span className="td-interview-verified"><FiCheckCircle size={12} /> Verified</span>}</div>
+                      <p>{invitation.role}</p>
+                      <div className="td-interview-list-meta"><span><FiCalendar size={14} /> {formatInterviewDateLabel(date, { short: true })}</span><span><FiClock size={14} /> {formatInterviewTimeLabel(time)}{getInterviewTimezoneSuffix(interview, time)}</span><span><FiVideo size={14} /> {format}</span></div>
+                    </div>
+                    <div className="td-interview-list-card-actions"><span className={`td-interview-status-pill ${status.toLowerCase().replace(/\s+/g, '-')}`}>{status}</span><button type="button" onClick={() => openTeacherInvitation(invitation)}>View Details <FiArrowRight size={15} /></button></div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="td-interview-empty-state"><span><FiCalendar size={24} /></span><h3>{interviewListSearch ? 'No interviews match your search' : `No ${interviewListTab} interviews yet`}</h3><p>{interviewListSearch ? 'Try another school name, role or interview format.' : interviewListTab === 'upcoming' ? 'When a school schedules an interview with you, the details will appear here.' : 'Your interview history will appear here.'}</p>{interviewListSearch && <button type="button" onClick={() => setInterviewListSearch('')}>Clear search</button>}</div>
+          )}
+        </section>
+        {interviewCalendarMessage && <p className="td-interview-calendar-hint" role="status">{interviewCalendarMessage}</p>}
+      </Motion.div>
+    );
+  };
+
+  const renderInterviewWorkspace = () => {
+    const invitation = selectedTeacherInvitation;
+    if (!invitation) return null;
+    const backToInterviewList = () => {
+      setSelectedTeacherInvitation(null);
+      setInterviewWorkspacePage('list');
+      setInterviewInfoModal('');
+      setInterviewRescheduleModalOpen(false);
+      setInvitationResponseMessage('');
+      setInterviewCalendarMessage('');
+    };
+    const payload = invitation.payload || {};
+    const interview = getInvitationInterview(invitation);
+    const school = invitation.schoolDetails || payload.school || {};
+    const dateValue = interview.interview_date || interview.date || payload.proposed_interview_date || payload.interview_date || '';
+    const timeValue = interview.interview_time || interview.time || payload.proposed_interview_time || payload.interview_time || '';
+    const interviewStart = getInterviewStart({ ...interview, interview_date: dateValue, interview_time: timeValue });
+    const dateLabel = formatInterviewDateLabel(dateValue);
+    const timeLabel = formatInterviewTimeLabel(timeValue);
+    const duration = Number(interview.duration_minutes || interview.duration || payload.duration_minutes || 45);
+    const interviewEndTimeLabel = interviewStart && timeValue && duration && !/[–—-]/.test(timeValue)
+      ? formatInterviewTimeLabel(new Date(interviewStart.getTime() + duration * 60000).toTimeString().slice(0, 5))
+      : '';
+    const meetingLink = interview.meeting_link || interview.meeting_url || payload.meeting_link || payload.meeting_url || '';
+    const venue = interview.venue || interview.location || payload.venue || payload.interview_location || '';
+    const modeValue = String(interview.mode || interview.format || payload.interview_mode || (meetingLink ? 'Video interview' : venue ? 'In-person' : 'Interview format to be confirmed'));
+    const modeLabel = /video|online|virtual/i.test(modeValue) || meetingLink ? 'Video interview' : /person|onsite|on-site/i.test(modeValue) || venue ? 'In-person' : modeValue;
+    const response = [interview.teacher_response, interview.status, invitation.status].filter(Boolean).join(' ').toLowerCase();
+    const category = getInterviewListCategory(invitation);
+    const rescheduleRequest = interview.reschedule_request || payload.reschedule_request || {};
+    const alternativeProposal = interview.alternative_proposal || interview.reschedule_proposal || payload.alternative_proposal || payload.reschedule_proposal || {};
+    const schoolRescheduleResponse = [interview.school_response, interview.reschedule_response, interview.reschedule_status, interview.schedule_response, alternativeProposal.status, rescheduleRequest.school_response, rescheduleRequest.status, payload.school_response, payload.reschedule_status].filter(Boolean).join(' ').toLowerCase();
+    const schoolProposedDate = interview.school_proposed_interview_date || interview.alternative_interview_date || interview.counterproposal_date || alternativeProposal.interview_date || alternativeProposal.date || payload.school_proposed_interview_date || payload.alternative_interview_date || '';
+    const schoolProposedTime = interview.school_proposed_interview_time || interview.alternative_interview_time || interview.counterproposal_time || alternativeProposal.interview_time || alternativeProposal.time || payload.school_proposed_interview_time || payload.alternative_interview_time || '';
+    const schoolProposalMarked = /alternative|counter.?propos|school.?propos|proposal/.test(schoolRescheduleResponse + response);
+    const hasSchoolAlternative = Boolean(schoolProposedDate || schoolProposedTime || (schoolProposalMarked && (interview.proposed_interview_date || payload.proposed_interview_date))) && (schoolProposalMarked || Boolean(schoolProposedDate || schoolProposedTime));
+    const isRescheduleRejected = !hasSchoolAlternative && /reschedule_requested/.test(String(interview.teacher_response || '').toLowerCase()) && /reject|declin|not_approved|not approved/.test(schoolRescheduleResponse);
+    const isReschedulePending = !hasSchoolAlternative && !isRescheduleRejected && (/reschedule_requested|reschedule pending|awaiting approval|pending approval/.test(response + ' ' + schoolRescheduleResponse) || /pending/.test(String(rescheduleRequest.status || '')) || (interview.requested_interview_date && /pending/.test(schoolRescheduleResponse)));
+    const isScheduleUpdated = (/approved|accepted|updated|confirmed/.test(schoolRescheduleResponse) && /reschedul|alternative|proposal/.test(`${schoolRescheduleResponse} ${response}`)) || /rescheduled/.test(response) || Boolean(interview.schedule_updated || interview.interview_updated_at || interview.rescheduled_at);
+    const requestedDate = interview.requested_interview_date || interview.requested_date || interview.proposed_date || rescheduleRequest.proposed_date || rescheduleRequest.date || payload.requested_interview_date || payload.proposed_date || '';
+    const requestedTime = interview.requested_interview_time || interview.requested_time || interview.proposed_time || rescheduleRequest.proposed_time || rescheduleRequest.time || payload.requested_interview_time || payload.proposed_time || '';
+    const proposedDate = schoolProposedDate || (hasSchoolAlternative ? interview.proposed_interview_date || interview.proposed_date || alternativeProposal.proposed_date || payload.proposed_interview_date || '' : '');
+    const proposedTime = schoolProposedTime || (hasSchoolAlternative ? interview.proposed_interview_time || interview.proposed_time || alternativeProposal.proposed_time || payload.proposed_interview_time || '' : '');
+    const confirmed = /accept|confirm|reschedule_requested/.test(response) || isReschedulePending || isRescheduleRejected || isScheduleUpdated || hasSchoolAlternative || (!response && /shortlisted|interviewing/.test(String(invitation.application?.status || '').toLowerCase()));
+    const statusLabel = category === 'cancelled' ? 'Cancelled' : category === 'completed' ? 'Completed' : confirmed ? 'Confirmed' : 'Awaiting response';
+    const schoolVerified = Boolean(school.verified || school.is_verified || payload.school_verified);
+    const interviewKey = String(invitation.application?.application_id || invitation.application?.id || invitation.invitationId || invitation.key);
+    const checklist = interviewChecklist[interviewKey] || loadInterviewChecklist(interviewKey);
+    const completedCount = checklist.filter(Boolean).length;
+    const instructions = payload.additional_instructions || payload.interview_instructions || interview.instructions || payload.message || invitation.details;
+    const jobDetails = { ...(invitation.jobRecord || {}), ...(invitation.jobPayload || {}) };
+    const jobTitle = jobDetails.title || jobDetails.role || invitation.role;
+    const jobDescription = jobDetails.about || jobDetails.description || payload.job_description || payload.opportunity_description || '';
+    const jobResponsibilities = parseResponsibilityList(jobDetails.responsibilities || jobDetails.job_responsibilities || jobDetails.duties);
+    const jobRequirementsData = jobDetails.requirements || {};
+    const jobRequirements = [
+      ...parseResponsibilityList(jobDetails.required_qualification || jobDetails.required_qualifications || jobDetails.qualifications),
+      ...parseResponsibilityList(jobDetails.other_requirements || jobDetails.otherRequirements),
+      ...parseResponsibilityList(jobDetails.required_experience || jobDetails.requiredExperience),
+      ...parseResponsibilityList(jobRequirementsData),
+      ...parseResponsibilityList(jobRequirementsData.essential),
+      ...parseResponsibilityList(jobRequirementsData.desirable),
+    ];
+    const schoolName = school.name || school.school_name || invitation.school;
+    const schoolImage = toTeacherAssetUrl(school.profile_image || school.profile_image_url || school.logo_url || school.logo || school.profile_photo || '');
+
+    const closeInterviewInfoModal = () => setInterviewInfoModal('');
+    const renderInterviewInfoModal = () => {
+      if (!interviewInfoModal) return null;
+      const isSchoolModal = interviewInfoModal === 'school';
+      return (
+        <div className="td-interview-modal-backdrop" role="presentation" onClick={closeInterviewInfoModal}>
+          <section className="td-interview-info-modal" role="dialog" aria-modal="true" aria-labelledby="td-interview-info-modal-title" onClick={(event) => event.stopPropagation()}>
+            <header className="td-interview-info-modal-header">
+              <div><h2 id="td-interview-info-modal-title">{isSchoolModal ? 'School Details' : 'Job Details'}</h2><p>{isSchoolModal ? 'Learn more about the school hosting your interview.' : 'Learn more about the role you are interviewing for.'}</p></div>
+              <button type="button" className="td-interview-info-modal-close-icon" aria-label="Close details" autoFocus onClick={closeInterviewInfoModal}><FiX size={22} /></button>
+            </header>
+            <div className="td-interview-info-modal-body">
+              {isSchoolModal ? (
+                <>
+                  <div className="td-interview-modal-entity-heading">
+                    <span className="td-interview-modal-school-logo">{schoolImage ? <img src={schoolImage} alt={`${schoolName} logo`} /> : <FiHome size={30} />}</span>
+                    <div><div className="td-interview-modal-title-line"><h3>{schoolName}</h3>{schoolVerified && <span className="td-interview-verified"><FiCheckCircle size={12} /> Verified</span>}</div><p>{invitation.schoolLocation || school.location || [school.city, school.state].filter(Boolean).join(', ') || 'Location not provided'}</p></div>
+                  </div>
+                  <section className="td-interview-modal-section"><h3>School Profile</h3><p>{school.description || school.about || school.bio || payload.school_description || 'The school has not added a profile summary yet.'}</p></section>
+                  <div className="td-interview-modal-facts">
+                    <div><FiBook size={18} /><span><small>School type</small><strong>{school.school_type || school.type || school.category || 'Not provided'}</strong></span></div>
+                    <div><FiUsers size={18} /><span><small>Students</small><strong>{school.student_count || school.students || 'Not provided'}</strong></span></div>
+                    <div><FiUsers size={18} /><span><small>Student : teacher ratio</small><strong>{school.student_teacher_ratio || school.teacher_student_ratio || 'Not provided'}</strong></span></div>
+                    <div><FiMapPin size={18} /><span><small>Address</small><strong>{school.address || school.location || invitation.schoolLocation || 'Not provided'}</strong></span></div>
+                  </div>
+                  {(school.contact_email || school.email || school.website || school.website_url) && <section className="td-interview-modal-section td-interview-modal-contact"><h3>Contact</h3>{(school.contact_email || school.email) && <a href={`mailto:${school.contact_email || school.email}`}><FiMail size={15} /> {school.contact_email || school.email}</a>}{(school.website || school.website_url) && <a href={/^https?:\/\//i.test(school.website || school.website_url) ? (school.website || school.website_url) : `https://${school.website || school.website_url}`} target="_blank" rel="noreferrer"><FiGlobe size={15} /> School website <FiArrowRight size={13} /></a>}</section>}
+                  {schoolProfileLoading && <p className="td-interview-modal-loading" role="status">Loading school profile…</p>}
+                  {invitationResponseMessage && <p className="td-interview-modal-loading" role="status">{invitationResponseMessage}</p>}
+                </>
+              ) : (
+                <>
+                  <div className="td-interview-modal-job-heading">
+                    <span className="td-interview-modal-school-logo"><FiBookOpen size={26} /></span>
+                    <div><div className="td-interview-modal-title-line"><h3>{jobTitle}</h3><span className="td-interview-private-badge">Private Opportunity</span></div><strong>{invitation.school}</strong><div className="td-interview-modal-job-meta"><span><FiMapPin size={14} /> {invitation.schoolLocation || school.location || jobDetails.location || 'Location not provided'}</span>{(jobDetails.education || jobDetails.education_level || jobDetails.teaching_level) && <span><FiBook size={14} /> {jobDetails.education || jobDetails.education_level || jobDetails.teaching_level}</span>}{(jobDetails.employment_type || jobDetails.type || jobDetails.job_type) && <span><FiCalendar size={14} /> {jobDetails.employment_type || jobDetails.type || jobDetails.job_type}</span>}</div></div>
+                  </div>
+                  <section className="td-interview-modal-section"><h3>Role Summary</h3><p>{jobDescription || 'The school has not provided a role summary yet.'}</p></section>
+                  <div className="td-interview-modal-facts">
+                    <div><FiCalendar size={18} /><span><small>Employment type</small><strong>{jobDetails.employment_type || jobDetails.type || jobDetails.job_type || 'Not provided'}</strong></span></div>
+                    <div><FiBook size={18} /><span><small>Teaching level</small><strong>{jobDetails.education || jobDetails.education_level || jobDetails.teaching_level || 'Not provided'}</strong></span></div>
+                    <div><FiCreditCard size={18} /><span><small>Salary range</small><strong>{jobDetails.salaryStr || jobDetails.salary_range || jobDetails.salary || 'Not provided'}</strong></span></div>
+                    <div><FiClock size={18} /><span><small>Start date</small><strong>{jobDetails.expectedStartDate || jobDetails.expected_start_date || jobDetails.start_date || 'Not provided'}</strong></span></div>
+                  </div>
+                  {jobResponsibilities.length > 0 && <section className="td-interview-modal-section"><h3>Key Responsibilities</h3><ul>{jobResponsibilities.map((item, index) => <li key={`responsibility-${index}`}>{item}</li>)}</ul></section>}
+                  {jobRequirements.length > 0 && <section className="td-interview-modal-section"><h3>Requirements</h3><ul>{jobRequirements.map((item, index) => <li key={`requirement-${index}`}>{item}</li>)}</ul></section>}
+                </>
+              )}
+            </div>
+            <footer className="td-interview-info-modal-footer"><button type="button" onClick={closeInterviewInfoModal}>Close</button></footer>
+          </section>
+        </div>
+      );
+    };
+
+    const openRescheduleModal = () => {
+      setInvitationResponseMessage('');
+      setRescheduleInterviewDraft({ date: '', time: '', message: '' });
+      setRescheduleInterviewOptions(createSuggestedRescheduleOptions(interviewStart));
+      setInterviewRescheduleModalOpen(true);
+    };
+
+    const closeRescheduleModal = () => {
+      setInterviewRescheduleModalOpen(false);
+      setInvitationResponseMessage('');
+    };
+
+    const addRescheduleOption = () => {
+      setRescheduleInterviewOptions((options) => {
+        if (options.length >= 6) return options;
+        const lastDate = options.map((option) => option.date).sort().at(-1) || formatDateInputValue(new Date());
+        const nextDate = addBusinessDays(new Date(`${lastDate}T00:00:00`), 1);
+        return [...options, {
+          id: `suggestion-${Date.now()}`,
+          date: formatDateInputValue(nextDate),
+          time: '10:00',
+          selected: false,
+        }];
+      });
+    };
+
+    const updateRescheduleOption = (id, key, value) => {
+      setRescheduleInterviewOptions((options) => options.map((option) => option.id === id ? { ...option, [key]: value } : option));
+      setInvitationResponseMessage('');
+    };
+
+    const submitRescheduleRequest = async (event) => {
+      event.preventDefault();
+      const selectedOptions = rescheduleInterviewOptions.filter((option) => option.selected);
+      if (!selectedOptions.length) {
+        setInvitationResponseMessage('Select at least one date and time that works for you.');
+        return;
+      }
+      if (selectedOptions.length > 3) {
+        setInvitationResponseMessage('Choose up to three options.');
+        return;
+      }
+      const hasInvalidOption = selectedOptions.some((option) => (
+        !option.date || !option.time || new Date(`${option.date}T${option.time}:00`).getTime() <= Date.now()
+      ));
+      if (hasInvalidOption) {
+        setInvitationResponseMessage('Choose a future date and time for each selected option.');
+        return;
+      }
+      const [primaryOption, ...alternateOptions] = selectedOptions;
+      const alternateMessage = alternateOptions.length
+        ? `Other preferred times: ${alternateOptions.map((option) => `${formatInterviewDateLabel(option.date)} at ${formatInterviewTimeLabel(option.time)}`).join('; ')}.`
+        : '';
+      const message = [rescheduleInterviewDraft.message.trim(), alternateMessage].filter(Boolean).join('\n\n');
+      await handleInvitationResponse('request_another_time', {
+        proposed_date: primaryOption.date,
+        proposed_time: primaryOption.time,
+        message,
+      });
+    };
+
+    const renderRescheduleModal = () => {
+      if (!interviewRescheduleModalOpen) return null;
+      const selectedCount = rescheduleInterviewOptions.filter((option) => option.selected).length;
+      const today = formatDateInputValue(new Date());
+      const timeChoices = ['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'];
+      return (
+        <div className="td-interview-modal-backdrop" role="presentation" onClick={closeRescheduleModal}>
+          <form className="td-interview-reschedule-modal" role="dialog" aria-modal="true" aria-labelledby="td-interview-reschedule-title" onClick={(event) => event.stopPropagation()} onSubmit={submitRescheduleRequest}>
+            <header className="td-interview-reschedule-modal-header">
+              <div><h2 id="td-interview-reschedule-title">Request another time</h2><p>Let the school know you need a different time for this interview.</p></div>
+              <button type="button" className="td-interview-info-modal-close-icon" aria-label="Close reschedule request" autoFocus onClick={closeRescheduleModal}><FiX size={22} /></button>
+            </header>
+            <div className="td-interview-reschedule-modal-body">
+              <section className="td-interview-reschedule-suggestions"><div><h3>Suggested dates and times</h3><p>Select up to 3 options that work for you.</p></div><span>{selectedCount}/3 selected</span></section>
+              <div className="td-interview-reschedule-options">
+                {rescheduleInterviewOptions.map((option) => (
+                  <div className={`td-interview-reschedule-option ${option.selected ? 'is-selected' : ''}`} key={option.id}>
+                    <label className="td-interview-reschedule-option-check"><input type="checkbox" checked={option.selected} onChange={(event) => {
+                      if (event.target.checked && selectedCount >= 3) {
+                        setInvitationResponseMessage('You can select up to three options.');
+                        return;
+                      }
+                      updateRescheduleOption(option.id, 'selected', event.target.checked);
+                    }} /><span>{option.selected && <FiCheck size={14} />}</span><span className="td-visually-hidden">Select {formatInterviewDateLabel(option.date)} at {formatInterviewTimeLabel(option.time)}</span></label>
+                    <label className="td-interview-reschedule-option-date"><span className="td-visually-hidden">Suggested date</span><input type="date" min={today} value={option.date} onChange={(event) => updateRescheduleOption(option.id, 'date', event.target.value)} /></label>
+                    <label className="td-interview-reschedule-option-time"><span className="td-visually-hidden">Suggested time</span><select value={option.time} onChange={(event) => updateRescheduleOption(option.id, 'time', event.target.value)} aria-label={`Time for ${formatInterviewDateLabel(option.date)}`}><option value="">Choose a time</option>{timeChoices.map((time) => <option value={time} key={time}>{formatInterviewTimeRange(time, duration)}</option>)}</select><FiChevronDown size={15} /></label>
+                    {rescheduleInterviewOptions.length > 3 && <button type="button" className="td-interview-reschedule-option-remove" aria-label={`Remove ${formatInterviewDateLabel(option.date)} option`} onClick={() => setRescheduleInterviewOptions((options) => options.filter((item) => item.id !== option.id))}><FiX size={15} /></button>}
+                  </div>
+                ))}
+              </div>
+              {rescheduleInterviewOptions.length < 6 && <button type="button" className="td-interview-add-option" onClick={addRescheduleOption}><FiPlusCircle size={17} /> Add another option</button>}
+              <label className="td-interview-reschedule-message-label" htmlFor="td-interview-reschedule-message"><strong>Message to the school <span>(optional)</span></strong><small>You can add a short message to explain your request.</small></label>
+              <textarea id="td-interview-reschedule-message" className="td-interview-reschedule-message" maxLength={300} value={rescheduleInterviewDraft.message} onChange={(event) => setRescheduleInterviewDraft((draft) => ({ ...draft, message: event.target.value }))} placeholder="Type your message here..." />
+              <div className="td-interview-reschedule-char-count">{rescheduleInterviewDraft.message.length}/300</div>
+              {invitationResponseMessage && <p className="td-interview-reschedule-error" role="alert">{invitationResponseMessage}</p>}
+            </div>
+            <footer className="td-interview-reschedule-modal-footer"><button type="button" className="is-cancel" onClick={closeRescheduleModal}>Cancel</button><button type="submit" className="is-submit" disabled={invitationActionLoading}>{invitationActionLoading ? 'Sending…' : 'Send request'}</button></footer>
+          </form>
+        </div>
+      );
+    };
+
+    const addToCalendar = () => {
+      const start = interviewStart;
+      if (!start) {
+        setInterviewCalendarMessage('The school has not shared a complete date and time yet.');
+        return;
+      }
+      const formatIcsDate = (date) => `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, '0')}${String(date.getUTCDate()).padStart(2, '0')}T${String(date.getUTCHours()).padStart(2, '0')}${String(date.getUTCMinutes()).padStart(2, '0')}00Z`;
+      const end = new Date(start.getTime() + Math.max(15, duration) * 60000);
+      const escapeIcs = (value) => String(value || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+      const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Staffroom//Teacher Interviews//EN', 'BEGIN:VEVENT', `UID:${escapeIcs(interviewKey)}@staffroom`, `DTSTAMP:${formatIcsDate(new Date())}`, `DTSTART:${formatIcsDate(start)}`, `DTEND:${formatIcsDate(end)}`, `SUMMARY:${escapeIcs(`${invitation.school} interview — ${invitation.role}`)}`, `DESCRIPTION:${escapeIcs(instructions || 'Interview scheduled through Staffroom.')}`, `LOCATION:${escapeIcs(venue)}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      const file = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${String(invitation.school).replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-interview.ics`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setInterviewCalendarMessage('Calendar event downloaded.');
+    };
+
+    const renderPreparationHub = () => (
+      <div className="td-interview-preparation-page">
+        <div className="td-interview-workspace-breadcrumb"><button type="button" onClick={backToInterviewList}>Interviews</button><FiChevronDown size={13} className="is-chevron" /><button type="button" onClick={backToInterviewList}>My Interviews</button><FiChevronDown size={13} className="is-chevron" /><button type="button" onClick={() => setInterviewWorkspacePage('details')}>Interview Details</button><FiChevronDown size={13} className="is-chevron" /><span>Interview Preparation Hub</span></div>
+        <header className="td-interview-workspace-heading"><div><h1>Interview Preparation Hub</h1><p>Get ready for your interview with helpful guidance and practical tips.</p></div><button type="button" className="td-interview-back-button" onClick={() => setInterviewWorkspacePage('details')}><FiArrowLeft size={16} /> Back to Interview Details</button></header>
+        <section className="td-interview-summary-card td-interview-summary-card--prep"><span className="td-interview-summary-icon"><FiBookOpen size={24} /></span><div className="td-interview-summary-copy"><h2>{invitation.school}{schoolVerified && <span className="td-interview-verified"><FiCheckCircle size={12} /> Verified</span>}</h2><strong>{invitation.role}</strong><div><span><FiMapPin size={13} /> {invitation.schoolLocation || school.location || [school.city, school.state].filter(Boolean).join(', ') || 'Location not provided'}</span><span><FiCalendar size={13} /> {formatInterviewDateLabel(dateValue)}</span><span><FiClock size={13} /> {timeLabel}{getInterviewTimezoneSuffix(interview, timeValue)}</span><span><FiVideo size={13} /> {modeLabel}</span></div></div></section>
+        <div className="td-interview-preparation-tabs" role="tablist" aria-label="Interview preparation">
+          <button type="button" role="tab" aria-selected={interviewPreparationTab === 'checklist'} className={interviewPreparationTab === 'checklist' ? 'is-active' : ''} onClick={() => setInterviewPreparationTab('checklist')}><FiClipboard size={15} /> My Checklist</button>
+          <button type="button" role="tab" aria-selected={interviewPreparationTab === 'tips'} className={interviewPreparationTab === 'tips' ? 'is-active' : ''} onClick={() => setInterviewPreparationTab('tips')}><FiSun size={15} /> Preparation Tips</button>
+          <button type="button" role="tab" aria-selected={interviewPreparationTab === 'questions'} className={interviewPreparationTab === 'questions' ? 'is-active' : ''} onClick={() => setInterviewPreparationTab('questions')}><FiHelpCircle size={15} /> Interview Questions</button>
+        </div>
+
+        {interviewPreparationTab === 'checklist' && (
+          <section className="td-interview-preparation-panel">
+            <div className="td-interview-panel-heading"><span className="td-interview-prep-heading-icon"><FiFileText size={20} /></span><div><h2>Preparation Checklist</h2><p>Keep track of what you’ve done to prepare for your interview.</p></div><div className="td-interview-progress"><strong>{completedCount} of {interviewPreparationChecklist.length} completed</strong><span><i style={{ width: `${(completedCount / interviewPreparationChecklist.length) * 100}%` }} /></span></div></div>
+            <div className="td-interview-checklist-items">{interviewPreparationChecklist.map((item, index) => (
+              <label className={`td-interview-checklist-item ${checklist[index] ? 'is-complete' : ''}`} key={item.title}>
+                <input type="checkbox" checked={Boolean(checklist[index])} onChange={(event) => {
+                  const next = [...checklist];
+                  next[index] = event.target.checked;
+                  setInterviewChecklist((current) => ({ ...current, [interviewKey]: next }));
+                  try { window.localStorage.setItem(`teacher-interview-checklist-${interviewKey}`, JSON.stringify(next)); } catch { /* The checklist remains available for this session. */ }
+                }} />
+                <span className="td-interview-checkmark">{checklist[index] && <FiCheck size={14} />}</span>
+                <span className="td-interview-checklist-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
+                <span className="td-interview-checklist-status">{checklist[index] ? 'Completed' : 'To do'}{checklist[index] && <small>Done</small>}</span>
+              </label>
+            ))}</div>
+          </section>
+        )}
+
+        {interviewPreparationTab === 'tips' && (
+          <section className="td-interview-preparation-panel td-interview-advice-panel"><div className="td-interview-preparation-title"><span><FiSun size={20} /></span><div><h2>Preparation Tips</h2><p>Practical advice to help you prepare for your interview.</p></div></div><div className="td-interview-accordion-list">{interviewPreparationTips.map((tip, index) => {
+            const open = interviewExpandedPreparationItem === index;
+            return <article className={`td-interview-accordion ${open ? 'is-open' : ''}`} key={tip.title}><button type="button" aria-expanded={open} aria-controls={`interview-tip-${index}`} onClick={() => setInterviewExpandedPreparationItem(open ? -1 : index)}><span className="td-interview-accordion-number">{String(index + 1).padStart(2, '0')}</span><strong>{tip.title}</strong><FiChevronDown size={16} /></button>{open && <div id={`interview-tip-${index}`} className="td-interview-accordion-content"><p>{tip.description}</p><ul>{tip.points.map((point) => <li key={point}>{point}</li>)}</ul></div>}</article>;
+          })}</div></section>
+        )}
+
+        {interviewPreparationTab === 'questions' && (
+          <section className="td-interview-preparation-panel td-interview-advice-panel"><div className="td-interview-preparation-title"><span><FiHelpCircle size={20} /></span><div><h2>Common Interview Questions</h2><p>Use these questions to practise how you might explain your experience and approach.</p></div></div><div className="td-interview-accordion-list">{interviewPracticeQuestions.map((item, index) => {
+            const open = interviewExpandedQuestion === index;
+            return <article className={`td-interview-accordion td-interview-question ${open ? 'is-open' : ''}`} key={item.question}><button type="button" aria-expanded={open} aria-controls={`interview-question-${index}`} onClick={() => setInterviewExpandedQuestion(open ? -1 : index)}><span className="td-interview-accordion-number">{String(index + 1).padStart(2, '0')}</span><strong>{item.question}</strong><FiChevronDown size={16} /></button>{open && <div id={`interview-question-${index}`} className="td-interview-question-answer"><p>{item.intro}</p><ul>{item.points.map((point) => <li key={point}>{point}</li>)}</ul></div>}</article>;
+          })}</div></section>
+        )}
+      </div>
+    );
+
+    if (interviewWorkspacePage === 'preparation') return renderPreparationHub();
+
+    return (
+      <>
+      <div className="td-interview-detail-page">
+        <div className="td-interview-workspace-breadcrumb"><button type="button" onClick={backToInterviewList}>Interviews</button><FiChevronDown size={13} className="is-chevron" /><button type="button" onClick={backToInterviewList}>My Interviews</button><FiChevronDown size={13} className="is-chevron" /><span>Interview Details</span></div>
+        <div className="td-interview-detail-status"><span><FiCheckCircle size={13} /> {statusLabel}</span></div>
+        <header className="td-interview-workspace-heading"><div><h1>Interview Details</h1><p>Review your interview arrangements and prepare.</p></div></header>
+        <section className="td-interview-summary-card"><span className="td-interview-summary-icon"><FiHome size={24} /></span><div className="td-interview-summary-copy"><h2>{invitation.school}{schoolVerified && <span className="td-interview-verified"><FiCheckCircle size={12} /> Verified</span>}</h2><strong>{invitation.role}</strong><div className="td-interview-summary-links"><button type="button" onClick={() => { setInterviewInfoModal('school'); handleLoadInvitationSchool(school.id || school.school_id || payload.school_id); }}>{schoolProfileLoading ? 'Loading school…' : 'View School Details'} <FiChevronDown size={13} /></button><span /><button type="button" onClick={() => setInterviewInfoModal('job')}>View Job Details <FiChevronDown size={13} /></button></div></div></section>
+
+        {(isReschedulePending || isScheduleUpdated || isRescheduleRejected || hasSchoolAlternative || category === 'completed' || category === 'cancelled') && <section className={`td-interview-state-banner ${category === 'cancelled' ? 'is-cancelled' : category === 'completed' || isScheduleUpdated ? 'is-success' : 'is-pending'}`}>
+          <span>{category === 'cancelled' ? <FiXCircle size={21} /> : category === 'completed' || isScheduleUpdated ? <FiCheckCircle size={21} /> : <FiClock size={21} />}</span>
+          <div><strong>{category === 'cancelled' ? 'Interview cancelled' : category === 'completed' ? 'Interview completed' : isScheduleUpdated ? 'Updated interview schedule' : isRescheduleRejected ? 'Original interview schedule remains' : hasSchoolAlternative ? 'Alternative interview time proposed' : 'Reschedule request pending'}</strong>
+            <p>{category === 'cancelled' ? `${invitation.school} has cancelled this interview. You do not need to take any further action.` : category === 'completed' ? 'You have attended this interview. The school will review all interviews and contact you with the next steps.' : isScheduleUpdated ? 'Your interview schedule has been updated. The confirmed date and time are shown below.' : isRescheduleRejected ? 'Your proposed reschedule was not approved. Your previously confirmed interview date and time remain unchanged.' : hasSchoolAlternative ? `${invitation.school} can’t accommodate your requested time, but has proposed an alternative interview schedule. Please review and respond.` : 'Your request for another interview time has been sent to the school and is awaiting approval. Your current interview schedule remains unchanged until a new time is confirmed.'}</p>
+          </div>
+        </section>}
+
+        <section className="td-interview-information-card"><h2><FiCalendar size={20} /> Interview Information</h2><div className="td-interview-information-grid">
+          {isReschedulePending ? <>
+            <div><small>Current interview schedule</small><strong>{dateLabel} <span className="td-interview-inline-status is-confirmed">Confirmed</span></strong><small className="td-interview-cell-subline">{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}</small></div>
+            <div><small>Your requested schedule</small><strong>{formatInterviewDateLabel(requestedDate)} <span className="td-interview-inline-status is-awaiting">Awaiting approval</span></strong><small className="td-interview-cell-subline">{requestedTime ? `${formatInterviewTimeLabel(requestedTime)}${getInterviewTimezoneSuffix(interview, requestedTime)}` : 'Time requested with the school'}</small></div>
+          </> : hasSchoolAlternative ? <>
+            <div><small>Current interview schedule</small><strong>{dateLabel} <span className="td-interview-inline-status is-confirmed">Confirmed</span></strong><small className="td-interview-cell-subline">{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}</small></div>
+            <div className="is-proposed"><small>School’s proposed time</small><strong>{formatInterviewDateLabel(proposedDate)}</strong><small className="td-interview-cell-subline">{formatInterviewTimeRange(proposedTime, duration)}{getInterviewTimezoneSuffix(interview, proposedTime)}</small></div>
+          </> : <>
+            <div><small>Date</small><strong className={category === 'cancelled' ? 'is-struck-through' : ''}>{dateLabel}{category === 'completed' ? <span className="td-interview-inline-status is-confirmed">Completed</span> : category === 'cancelled' ? <span className="td-interview-inline-status is-cancelled">Cancelled</span> : isScheduleUpdated ? <span className="td-interview-inline-status is-confirmed">Updated</span> : confirmed && <span className="td-interview-inline-status is-confirmed">Confirmed</span>}</strong></div>
+            <div><small>Time</small><strong className={category === 'cancelled' ? 'is-struck-through' : ''}>{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}{isScheduleUpdated && <span className="td-interview-inline-status is-confirmed">Updated</span>}{category === 'cancelled' && <span className="td-interview-inline-status is-cancelled">Cancelled</span>}</strong></div>
+          </>}
+          <div><small>Format</small><strong>{modeLabel}</strong></div><div><small>{meetingLink && category !== 'cancelled' ? 'Meeting link' : venue && category !== 'cancelled' ? 'Location' : 'Meeting link'}</small><strong className="td-interview-information-note">{category === 'cancelled' ? 'No meeting link (interview cancelled)' : meetingLink ? <a href={meetingLink} target="_blank" rel="noreferrer">Join interview <FiArrowRight size={13} /></a> : venue || 'A link will be shared by the school'}</strong></div>
+        </div><div className="td-interview-detail-actions">
+          {category !== 'completed' && category !== 'cancelled' && <button type="button" onClick={addToCalendar}><FiCalendar size={14} /> Add to Calendar</button>}
+          {hasSchoolAlternative ? <>
+            <button type="button" className="is-primary" onClick={() => handleInvitationResponse('accept', { proposed_date: proposedDate, proposed_time: proposedTime })} disabled={invitationActionLoading}><FiCheckCircle size={14} /> Accept Proposed Time</button>
+            <button type="button" className="is-secondary" onClick={openRescheduleModal}><FiClock size={14} /> Request Another Time</button>
+            <button type="button" className="is-secondary" onClick={() => handleInvitationResponse('keep_current_time')} disabled={invitationActionLoading}><FiXCircle size={14} /> Keep Current Time</button>
+          </> : isReschedulePending ? <button type="button" className="is-decline" onClick={() => handleInvitationResponse('withdraw_reschedule_request')} disabled={invitationActionLoading}><FiXCircle size={14} /> Withdraw Request</button>
+            : category === 'upcoming' && !confirmed ? <><button type="button" className="is-primary" onClick={() => handleInvitationResponse('accept')} disabled={invitationActionLoading}><FiCheckCircle size={14} /> Accept Interview</button><button type="button" className="is-decline" onClick={() => handleInvitationResponse('decline')} disabled={invitationActionLoading}><FiX size={14} /> Decline</button><button type="button" onClick={openRescheduleModal}><FiClock size={14} /> Request Reschedule</button></>
+              : category === 'upcoming' && <button type="button" onClick={openRescheduleModal}><FiClock size={14} /> Request Reschedule</button>}
+        </div>
+          {interviewCalendarMessage && <p className="td-interview-inline-message" role="status">{interviewCalendarMessage}</p>}
+          {invitationResponseMessage && <p className="td-interview-inline-message" role="status">{invitationResponseMessage}</p>}
+        </section>
+        {category === 'completed' ? <section className="td-interview-instructions-card"><h2><FiFileText size={17} /> What happens next?</h2><p>The school will now review feedback from all interviews and decide on the next step. You will be notified once a decision is made, which may include an offer, another interview or an update on the recruitment process.</p></section> : category !== 'cancelled' && <section className="td-interview-instructions-card"><h2><FiFileText size={17} /> Additional Instructions</h2><p>{instructions || `You will be asked to teach a 10–15 minute lesson on a topic relevant to the ${invitation.role} role. Please come prepared with a brief lesson plan or teaching approach.`}</p></section>}
+        <section className="td-interview-preparation-cta"><span>{category === 'completed' || category === 'cancelled' ? <FiSearch size={27} /> : <FiBookOpen size={27} />}</span><div><h2>{category === 'completed' ? 'Continue Your Job Search' : category === 'cancelled' ? 'What’s next?' : 'Prepare for Your Interview'}</h2><p>{category === 'completed' || category === 'cancelled' ? 'Keep exploring other opportunities that match your profile.' : 'Access preparation tips, sample questions, useful resources and your checklist.'}</p></div><button type="button" onClick={() => category === 'completed' || category === 'cancelled' ? (setActiveTab('jobs'), setSelectedJob(null)) : (setInterviewPreparationTab('checklist'), setInterviewWorkspacePage('preparation'))}>{category === 'completed' || category === 'cancelled' ? 'Browse Jobs' : 'Go to Preparation Hub'} <FiArrowRight size={16} /></button></section>
+      </div>
+      {renderInterviewInfoModal()}
+      {renderRescheduleModal()}
+      </>
+    );
+  };
+
   const renderTeacherInvitationDetails = () => {
     const invitation = selectedTeacherInvitation;
     if (!invitation) return null;
@@ -4128,6 +4823,12 @@ export default function TeacherDashboard() {
   const handleNavTabChange = (nextTab) => {
     setActiveTab(nextTab);
     setSelectedTeacherInvitation(null);
+    setInterviewInfoModal('');
+    setInterviewRescheduleModalOpen(false);
+    if (nextTab === 'invitations') {
+      setInvitationListMode('interviews');
+      setInterviewWorkspacePage('list');
+    }
     setInvitationResponseMessage('');
     setSelectedJob(null);
     setSelectedJobOrigin('jobs');
@@ -4333,7 +5034,12 @@ export default function TeacherDashboard() {
             <span>Applications</span>
           </div>
 
-          <div className={`td-nav-item ${activeTab === 'invitations' ? 'td-nav-item--active' : ''}`} onClick={() => handleNavTabChange('invitations')}>
+          <div className={`td-nav-item ${activeTab === 'invitations' && invitationListMode === 'interviews' ? 'td-nav-item--active' : ''}`} onClick={() => handleNavTabChange('invitations')}>
+            <FiMail size={18} className="td-nav-icon" />
+            <span>Interviews</span>
+          </div>
+
+          <div className={`td-nav-item ${activeTab === 'invitations' && invitationListMode === 'school' ? 'td-nav-item--active' : ''}`} onClick={() => { handleNavTabChange('invitations'); setInvitationListMode('school'); }}>
             <FiMail size={18} className="td-nav-icon" />
             <span>Invitations</span>
           </div>
@@ -4381,15 +5087,22 @@ export default function TeacherDashboard() {
           <header className="td-mobile-notif-topbar">
             <button className="td-mobile-back-btn" onClick={() => {
               if (selectedTeacherInvitation) {
-                setSelectedTeacherInvitation(null);
-                setInvitationResponseMessage('');
+                if (selectedTeacherInvitation.kind === 'interview' && interviewWorkspacePage === 'preparation') {
+                  setInterviewWorkspacePage('details');
+                } else {
+                  setSelectedTeacherInvitation(null);
+                  setInterviewWorkspacePage('list');
+                  setInvitationResponseMessage('');
+                }
+              } else if (invitationListMode === 'school') {
+                setInvitationListMode('interviews');
               } else {
                 setActiveTab('dashboard');
               }
             }}>
               <FiArrowLeft size={24} />
             </button>
-            <span className="td-mobile-notif-title">{selectedTeacherInvitation ? 'Invitation details' : 'Invitations'}</span>
+            <span className="td-mobile-notif-title">{selectedTeacherInvitation?.kind === 'interview' ? interviewWorkspacePage === 'preparation' ? 'Preparation Hub' : 'Interview Details' : selectedTeacherInvitation ? 'Invitation details' : invitationListMode === 'school' ? 'School Invitations' : 'My Interviews'}</span>
             <div style={{ width: 24 }}></div>
           </header>
         ) : (
@@ -5415,7 +6128,10 @@ export default function TeacherDashboard() {
             </Motion.div>
           )}
           {activeTab === 'invitations' && (
-            selectedTeacherInvitation ? renderTeacherInvitationDetails() : invitationItems.length > 0 ? (
+            selectedTeacherInvitation
+              ? selectedTeacherInvitation.kind === 'interview' ? renderInterviewWorkspace() : renderTeacherInvitationDetails()
+              : invitationListMode === 'interviews' ? renderInterviewList()
+                : invitationItems.length > 0 ? (
             <Motion.div variants={pageVariants} initial="hidden" animate="visible" className="td-invitations-page">
               <header className="td-invitations-heading">
                 <div>
@@ -5425,16 +6141,16 @@ export default function TeacherDashboard() {
                 </div>
                 <div className="td-invitations-summary">
                   <span><FiCheckCircle size={15} /> Invitations</span>
-                  <strong>{invitationItems.length}</strong>
-                  <small>{activeInvitations.length} awaiting response</small>
+                  <strong>{activeSchoolInvitations.length + previousSchoolInvitations.length}</strong>
+                  <small>{activeSchoolInvitations.length} awaiting response</small>
                 </div>
               </header>
 
-              {activeInvitations.length > 0 && (
+              {activeSchoolInvitations.length > 0 && (
                 <div className="td-invitations-alert">
                   <span className="td-invitations-alert-icon"><FiClock size={17} /></span>
                   <div>
-                    <strong>{activeInvitations.length} {activeInvitations.length === 1 ? 'invitation' : 'invitations'} awaiting your review</strong>
+                    <strong>{activeSchoolInvitations.length} {activeSchoolInvitations.length === 1 ? 'invitation' : 'invitations'} awaiting your review</strong>
                     <p>Review the details and follow up with the school when you are ready.</p>
                   </div>
                 </div>
@@ -5442,12 +6158,12 @@ export default function TeacherDashboard() {
 
               <section className="td-invitation-section">
                 <div className="td-invitation-section-heading">
-                  <h2>Needs your response <span>{activeInvitations.length}</span></h2>
+                  <h2>Needs your response <span>{activeSchoolInvitations.length}</span></h2>
                   <small>Sorted by urgency</small>
                 </div>
-                {activeInvitations.length > 0 ? (
+                {activeSchoolInvitations.length > 0 ? (
                   <div className="td-invitation-list">
-                    {activeInvitations.map((invitation) => (
+                    {activeSchoolInvitations.map((invitation) => (
                       <article key={invitation.key} className="td-invitation-card">
                         <div className="td-invitation-card-main">
                           <div className="td-invitation-school-mark" aria-hidden="true">
@@ -5489,15 +6205,15 @@ export default function TeacherDashboard() {
 
               <section className="td-invitation-section td-invitation-history-section">
                 <div className="td-invitation-section-heading">
-                  <h2>Previous invitations <span className="is-muted">{previousInvitations.length}</span></h2>
+                  <h2>Previous invitations <span className="is-muted">{previousSchoolInvitations.length}</span></h2>
                   <button type="button" className="td-invitation-history-toggle" onClick={() => setShowInvitationHistory((visible) => !visible)}>
                     <FiFilter size={13} /> {showInvitationHistory ? 'Hide history' : 'Show history'}
                   </button>
                 </div>
                 {showInvitationHistory && (
-                  previousInvitations.length > 0 ? (
+                  previousSchoolInvitations.length > 0 ? (
                     <div className="td-invitation-list td-invitation-list--history">
-                      {previousInvitations.map((invitation) => (
+                      {previousSchoolInvitations.map((invitation) => (
                         <article key={invitation.key} className="td-invitation-card td-invitation-card--history">
                           <div className="td-invitation-card-main">
                             <div className="td-invitation-school-mark" aria-hidden="true">
@@ -9785,6 +10501,7 @@ export default function TeacherDashboard() {
           { id: 'dashboard', icon: <FiGrid />, label: 'HOME' },
           { id: 'jobs', icon: <FiBriefcase />, label: 'JOBS' },
           { id: 'application', icon: <FiFileText />, label: 'APPLICATIONS' },
+          { id: 'invitations', icon: <FiMail />, label: 'INVITATIONS' },
           { id: 'settings', icon: <FiSettings />, label: 'SETTINGS' },
         ].map(tab => (
           <button
@@ -14617,7 +15334,244 @@ export default function TeacherDashboard() {
           }
         }
 
+        .td-interviews-page, .td-interview-detail-page, .td-interview-preparation-page { width: 100%; max-width: 1120px; margin: 0 auto; color: #202b3d; }
+        .td-interviews-page { padding: 14px 0 48px; }
+        .td-interviews-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+        .td-interviews-heading h1, .td-interview-workspace-heading h1 { margin: 0; color: #222426; font-size: 28px; line-height: 1.2; font-weight: 750; letter-spacing: -.025em; }
+        .td-interviews-heading p, .td-interview-workspace-heading p { margin-top: 6px; color: #718096; font-size: 13px; line-height: 1.5; }
+        .td-interview-list-header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+        .td-interview-calendar-button, .td-interview-back-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 8px 13px; border: 1px solid #d2d9e1; border-radius: 8px; background: #fff; color: #30353a; font-size: 12px; font-weight: 650; cursor: pointer; }
+        .td-interview-calendar-button:hover, .td-interview-back-button:hover { border-color: #00a36d; color: #008758; }
+        .td-interview-list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid #e0e5eb; }
+        .td-interview-list-tabs { display: flex; align-items: stretch; gap: 22px; min-width: 0; }
+        .td-interview-list-tabs button { position: relative; display: inline-flex; align-items: center; min-height: 42px; padding: 0 1px; border: 0; background: transparent; color: #354254; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+        .td-interview-list-tabs button.is-active { color: #009565; }
+        .td-interview-list-tabs button.is-active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: #00a66a; content: ''; }
+        .td-interview-list-filters { display: flex; align-items: center; gap: 9px; padding-bottom: 8px; }
+        .td-interview-search, .td-interview-select-wrap { display: flex; align-items: center; gap: 7px; height: 33px; padding: 0 10px; border: 1px solid #dfe5ec; border-radius: 7px; background: #fff; color: #74839a; }
+        .td-interview-search input { width: 145px; border: 0; outline: 0; background: transparent; color: #273548; font: inherit; font-size: 11px; }
+        .td-interview-search input::placeholder { color: #8995a7; }
+        .td-interview-select-wrap select { max-width: 120px; border: 0; outline: 0; appearance: none; background: transparent; color: #354254; font: inherit; font-size: 11px; cursor: pointer; }
+        .td-interview-list-section { padding-top: 23px; }
+        .td-interview-list-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 15px; }
+        .td-interview-list-section-heading h2 { margin: 0; color: #25292c; font-size: 16px; font-weight: 700; }
+        .td-interview-list-section-heading p { margin-top: 3px; color: #78869a; font-size: 11px; }
+        .td-interview-list-cards { display: flex; flex-direction: column; gap: 12px; }
+        .td-interview-list-card { display: flex; align-items: center; gap: 14px; min-height: 96px; padding: 14px 16px; border: 1px solid #dfe6ed; border-radius: 11px; background: #fff; }
+        .td-interview-list-school-mark { display: grid; place-items: center; flex: 0 0 84px; width: 84px; height: 70px; border: 1px solid #e3e9ef; border-radius: 8px; background: #edf2f7; color: #94a6bc; }
+        .td-interview-list-card-copy { flex: 1; min-width: 0; }
+        .td-interview-list-school-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .td-interview-list-school-title h3 { margin: 0; color: #292d30; font-size: 14px; font-weight: 750; }
+        .td-interview-verified { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; background: #e9f8f0; color: #008c62; font-size: 9px; font-weight: 700; white-space: nowrap; }
+        .td-interview-list-card-copy > p { margin: 5px 0 8px; color: #5c708b; font-size: 12px; }
+        .td-interview-list-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; color: #5d718c; }
+        .td-interview-list-meta span { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; }
+        .td-interview-list-meta svg { color: #9badc4; }
+        .td-interview-list-card-actions { display: flex; flex: 0 0 127px; flex-direction: column; align-items: stretch; gap: 8px; }
+        .td-interview-status-pill { align-self: flex-end; padding: 5px 10px; border-radius: 6px; background: #e8f8ef; color: #008957; font-size: 10px; font-weight: 650; }
+        .td-interview-status-pill.awaiting-response { background: #fff6df; color: #9a6a08; }
+        .td-interview-status-pill.completed { background: #eef2f6; color: #63748a; }
+        .td-interview-status-pill.cancelled { background: #fff0ef; color: #ae433d; }
+        .td-interview-list-card-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 7px 10px; border: 0; border-radius: 7px; background: #008e63; color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .td-interview-list-card-actions button:hover { background: #007751; }
+        .td-interview-empty-state { display: flex; min-height: 225px; flex-direction: column; align-items: center; justify-content: center; padding: 25px; border: 1px solid #e0e6ed; border-radius: 11px; background: #fff; text-align: center; }
+        .td-interview-empty-state > span { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 11px; border-radius: 50%; background: #e9f8f0; color: #009667; }
+        .td-interview-empty-state h3 { margin: 0; color: #29313a; font-size: 15px; }
+        .td-interview-empty-state p { max-width: 440px; margin-top: 6px; color: #718096; font-size: 12px; line-height: 1.55; }
+        .td-interview-empty-state button { margin-top: 11px; padding: 7px 12px; border: 1px solid #cbd8d0; border-radius: 7px; background: #fff; color: #007a51; font-size: 11px; font-weight: 650; cursor: pointer; }
+        .td-interview-calendar-hint { margin-top: 12px; color: #678099; font-size: 11px; }
+        .td-interview-detail-page, .td-interview-preparation-page { position: relative; padding: 14px 0 48px; }
+        .td-interview-workspace-breadcrumb { display: flex; align-items: center; gap: 8px; margin-bottom: 15px; color: #6c7f98; font-size: 10px; }
+        .td-interview-workspace-breadcrumb button { padding: 0; border: 0; background: transparent; color: #6c7f98; font: inherit; cursor: pointer; }
+        .td-interview-workspace-breadcrumb button:hover { color: #008c62; }
+        .td-interview-workspace-breadcrumb .is-chevron { transform: rotate(-90deg); color: #91a0b4; }
+        .td-interview-workspace-breadcrumb > span { color: #303840; }
+        .td-interview-detail-status { position: absolute; top: 13px; right: 0; }
+        .td-interview-detail-status > span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: #e8f8ef; color: #008b60; font-size: 11px; font-weight: 700; }
+        .td-interview-workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
+        .td-interview-workspace-heading h1 { font-size: 25px; }
+        .td-interview-summary-card { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; padding: 17px 19px; border: 1px solid #dfe6ed; border-radius: 11px; background: #fff; }
+        .td-interview-summary-icon { display: grid; place-items: center; flex: 0 0 64px; width: 64px; height: 64px; border-radius: 10px; background: #f0f4f8; color: #93a5bc; }
+        .td-interview-summary-copy { flex: 1; min-width: 0; }
+        .td-interview-summary-copy h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 5px; color: #292d31; font-size: 16px; font-weight: 750; }
+        .td-interview-summary-copy > strong { display: block; color: #5d6f87; font-size: 12px; font-weight: 500; }
+        .td-interview-summary-links { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+        .td-interview-summary-links button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: #008b60; font-size: 10px; font-weight: 700; cursor: pointer; }
+        .td-interview-summary-links button:disabled { opacity: .55; cursor: progress; }
+        .td-interview-summary-links > span { width: 1px; height: 12px; background: #d7e0e8; }
+        .td-interview-no-job-details { color: #78869a; font-size: 10px; }
+        .td-interview-information-card, .td-interview-instructions-card, .td-interview-preparation-panel { margin-bottom: 18px; padding: 19px; border: 1px solid #dfe6ed; border-radius: 11px; background: #fff; }
+        .td-interview-state-banner { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 14px; padding: 14px 16px; border: 1px solid #ffda75; border-radius: 10px; background: #fff9e9; color: #b75d0b; }
+        .td-interview-state-banner > span { display: grid; place-items: center; flex: 0 0 22px; padding-top: 1px; }
+        .td-interview-state-banner > div { min-width: 0; }
+        .td-interview-state-banner strong { display: block; margin-bottom: 4px; color: #292d31; font-size: 13px; }
+        .td-interview-state-banner p { color: #4f5d70; font-size: 11px; line-height: 1.55; }
+        .td-interview-state-banner.is-success { border-color: #c7efd8; background: #eaf8ef; color: #008a50; }
+        .td-interview-state-banner.is-cancelled { border-color: #ffd0cd; background: #fff0ef; color: #d33e35; }
+        .td-interview-information-card > h2, .td-interview-instructions-card > h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 15px; color: #2a3035; font-size: 15px; font-weight: 750; }
+        .td-interview-information-card > h2 svg { color: #263845; }
+        .td-interview-information-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .td-interview-information-grid > div { display: flex; min-height: 63px; flex-direction: column; justify-content: center; gap: 6px; padding: 11px 13px; border: 1px solid #e0e6ed; border-radius: 9px; }
+        .td-interview-information-grid small { color: #72839a; font-size: 10px; }
+        .td-interview-information-grid strong { color: #2b3035; font-size: 12px; font-weight: 700; }
+        .td-interview-information-grid > div.is-proposed { border-color: #a9eecb; background: #f0fcf5; }
+        .td-interview-information-grid .td-interview-cell-subline { color: #5d6f87; font-size: 11px; }
+        .td-interview-inline-status { display: inline-flex; align-items: center; width: fit-content; margin-left: 7px; padding: 3px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; vertical-align: 1px; }
+        .td-interview-inline-status.is-confirmed { background: #e7f7ee; color: #008858; }
+        .td-interview-inline-status.is-awaiting { background: #fff1cc; color: #a54d00; }
+        .td-interview-inline-status.is-cancelled { background: #ffe8e6; color: #c8322b; }
+        .td-interview-information-grid .is-struck-through { color: #65748a; text-decoration: line-through; }
+        .td-interview-information-grid .td-interview-information-note { display: inline-flex; align-items: center; gap: 5px; color: #596e88; font-weight: 500; }
+        .td-interview-information-note a { display: inline-flex; align-items: center; gap: 5px; color: #008b60; text-decoration: none; }
+        .td-interview-detail-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
+        .td-interview-detail-actions button { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 7px 12px; border: 1px solid #dce5ec; border-radius: 7px; background: #fff; color: #30373e; font-size: 11px; font-weight: 650; cursor: pointer; }
+        .td-interview-detail-actions button:hover { border-color: #92d3b7; color: #007c52; }
+        .td-interview-detail-actions button.is-primary { border-color: #008e63; background: #008e63; color: #fff; }
+        .td-interview-detail-actions button.is-primary:hover { border-color: #007751; background: #007751; color: #fff; }
+        .td-interview-detail-actions button.is-decline { border-color: #f5dddb; background: #fff5f4; color: #aa413a; }
+        .td-interview-detail-actions button.is-secondary { border-color: #dce5ec; background: #fff; color: #485465; }
+        .td-interview-detail-actions button:disabled { opacity: .55; cursor: wait; }
+        .td-interview-inline-message { margin-top: 10px; color: #16825d; font-size: 11px; }
+        .td-interview-modal-backdrop { position: fixed; z-index: 5000; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(31, 41, 55, .38); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+        .td-interview-info-modal { display: flex; width: min(900px, 100%); max-height: min(88vh, 920px); flex-direction: column; overflow: hidden; border: 1px solid rgba(221, 228, 236, .9); border-radius: 20px; background: #fff; box-shadow: 0 26px 80px rgba(22, 34, 48, .25); }
+        .td-interview-info-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 25px 30px 20px; border-bottom: 1px solid #eef1f4; }
+        .td-interview-info-modal-header h2 { margin: 0; color: #24282d; font-size: 24px; font-weight: 750; letter-spacing: -.025em; }
+        .td-interview-info-modal-header p { margin-top: 5px; color: #718096; font-size: 13px; line-height: 1.45; }
+        .td-interview-info-modal-close-icon { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: #8b9bb0; cursor: pointer; }
+        .td-interview-info-modal-close-icon:hover { background: #f1f4f7; color: #334155; }
+        .td-interview-info-modal-body { overflow-y: auto; padding: 25px 30px; overscroll-behavior: contain; }
+        .td-interview-modal-entity-heading, .td-interview-modal-job-heading { display: flex; align-items: flex-start; gap: 17px; margin-bottom: 25px; }
+        .td-interview-modal-school-logo { display: grid; place-items: center; flex: 0 0 78px; width: 78px; height: 78px; overflow: hidden; border: 1px solid #e2e8ef; border-radius: 14px; background: #fff8ed; color: #d88917; }
+        .td-interview-modal-school-logo img { width: 100%; height: 100%; object-fit: cover; }
+        .td-interview-modal-entity-heading > div, .td-interview-modal-job-heading > div { flex: 1; min-width: 0; padding-top: 2px; }
+        .td-interview-modal-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 9px 12px; }
+        .td-interview-modal-title-line h3 { margin: 0; color: #25292d; font-size: 21px; line-height: 1.3; font-weight: 750; }
+        .td-interview-modal-entity-heading p { margin-top: 7px; color: #697c96; font-size: 13px; }
+        .td-interview-modal-job-heading > div > strong { display: block; margin-top: 6px; color: #4d5e76; font-size: 13px; }
+        .td-interview-private-badge { padding: 6px 9px; border: 1px solid #b6efd3; border-radius: 6px; background: #effbf5; color: #00865b; font-size: 12px; font-weight: 650; }
+        .td-interview-modal-job-meta { display: flex; flex-wrap: wrap; gap: 7px 17px; margin-top: 12px; color: #6c7e97; }
+        .td-interview-modal-job-meta span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+        .td-interview-modal-section { margin-top: 23px; }
+        .td-interview-modal-section h3 { margin: 0 0 9px; color: #34383c; font-size: 13px; font-weight: 800; letter-spacing: .015em; text-transform: uppercase; }
+        .td-interview-modal-section p, .td-interview-modal-section li { color: #61738d; font-size: 13px; line-height: 1.7; }
+        .td-interview-modal-section ul { display: flex; flex-direction: column; gap: 7px; margin: 0; padding-left: 20px; }
+        .td-interview-modal-section li::marker { color: #00a36f; }
+        .td-interview-modal-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin-top: 22px; }
+        .td-interview-modal-facts > div { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 13px 15px; border: 1px solid #e0e7ef; border-radius: 13px; background: #fbfcfe; color: #7588a2; }
+        .td-interview-modal-facts > div > svg { flex: 0 0 34px; width: 34px; height: 34px; padding: 7px; border: 1px solid #e0e7ef; border-radius: 9px; background: #fff; }
+        .td-interview-modal-facts > div > span { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+        .td-interview-modal-facts small { color: #8496ad; font-size: 11px; }
+        .td-interview-modal-facts strong { color: #2c3136; font-size: 13px; line-height: 1.4; }
+        .td-interview-modal-contact { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+        .td-interview-modal-contact h3 { flex-basis: 100%; }
+        .td-interview-modal-contact a { display: inline-flex; align-items: center; gap: 7px; color: #00885e; font-size: 12px; text-decoration: none; }
+        .td-interview-modal-loading { margin-top: 12px; color: #6b7f97; font-size: 12px; }
+        .td-interview-info-modal-footer { display: flex; justify-content: flex-end; padding: 14px 30px; border-top: 1px solid #eef1f4; background: #fbfcfd; }
+        .td-interview-info-modal-footer button { min-width: 110px; min-height: 40px; padding: 8px 16px; border: 1px solid #cfd9e5; border-radius: 9px; background: #fff; color: #334155; font-size: 13px; font-weight: 650; cursor: pointer; }
+        .td-interview-info-modal-footer button:hover { border-color: #91bba7; color: #007a52; }
+        .td-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+        .td-interview-reschedule-modal { display: flex; width: min(760px, 100%); max-height: min(90vh, 940px); flex-direction: column; overflow: hidden; border: 1px solid rgba(221, 228, 236, .92); border-radius: 18px; background: #fff; box-shadow: 0 26px 80px rgba(22, 34, 48, .25); }
+        .td-interview-reschedule-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 22px 28px 17px; }
+        .td-interview-reschedule-modal-header h2 { margin: 0; color: #25292d; font-size: 23px; line-height: 1.25; font-weight: 750; letter-spacing: -.02em; }
+        .td-interview-reschedule-modal-header p { margin-top: 5px; color: #6e7b8e; font-size: 13px; line-height: 1.45; }
+        .td-interview-reschedule-modal-body { overflow-y: auto; padding: 2px 28px 20px; overscroll-behavior: contain; }
+        .td-interview-reschedule-suggestions { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+        .td-interview-reschedule-suggestions h3 { margin: 0; color: #2a2e32; font-size: 14px; font-weight: 750; }
+        .td-interview-reschedule-suggestions p { margin-top: 4px; color: #738196; font-size: 11px; }
+        .td-interview-reschedule-suggestions > span { color: #008b60; font-size: 10px; font-weight: 700; white-space: nowrap; }
+        .td-interview-reschedule-options { display: flex; flex-direction: column; gap: 9px; }
+        .td-interview-reschedule-option { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, .88fr) 28px; align-items: center; gap: 10px; }
+        .td-interview-reschedule-option-check { display: grid; place-items: center; width: 22px; height: 22px; cursor: pointer; }
+        .td-interview-reschedule-option-check input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .td-interview-reschedule-option-check > span:nth-child(2) { display: grid; place-items: center; width: 19px; height: 19px; border: 1px solid #c8d2df; border-radius: 5px; background: #fff; color: #fff; }
+        .td-interview-reschedule-option-check input:focus-visible + span:nth-child(2) { outline: 2px solid #55c99b; outline-offset: 2px; }
+        .td-interview-reschedule-option.is-selected .td-interview-reschedule-option-check > span:nth-child(2) { border-color: #00a36f; background: #00a36f; }
+        .td-interview-reschedule-option-date input, .td-interview-reschedule-option-time select { width: 100%; min-width: 0; height: 43px; padding: 0 11px; border: 1px solid #d3dbe5; border-radius: 8px; background: #fff; color: #30353a; font: inherit; font-size: 12px; }
+        .td-interview-reschedule-option-date input:focus, .td-interview-reschedule-option-time select:focus { border-color: #55bf91; outline: 2px solid rgba(85, 191, 145, .17); }
+        .td-interview-reschedule-option-time { position: relative; display: block; }
+        .td-interview-reschedule-option-time select { padding-right: 30px; appearance: none; cursor: pointer; }
+        .td-interview-reschedule-option-time > svg { position: absolute; top: 50%; right: 9px; color: #77869a; pointer-events: none; transform: translateY(-50%); }
+        .td-interview-reschedule-option-remove { display: grid; place-items: center; width: 27px; height: 27px; border: 0; border-radius: 50%; background: transparent; color: #8997a9; cursor: pointer; }
+        .td-interview-reschedule-option-remove:hover { background: #fff0ef; color: #a7433d; }
+        .td-interview-add-option { display: inline-flex; align-items: center; gap: 8px; margin-top: 13px; padding: 0; border: 0; background: transparent; color: #008b60; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .td-interview-add-option:hover { color: #006d4c; }
+        .td-interview-reschedule-message-label { display: flex; flex-direction: column; gap: 4px; margin-top: 24px; }
+        .td-interview-reschedule-message-label strong { color: #2f3337; font-size: 13px; }
+        .td-interview-reschedule-message-label strong span { color: #6e7b8e; font-weight: 500; }
+        .td-interview-reschedule-message-label small { color: #738196; font-size: 11px; }
+        .td-interview-reschedule-message { display: block; width: 100%; min-height: 105px; margin-top: 10px; padding: 12px 14px; resize: vertical; border: 1px solid #d3dbe5; border-radius: 9px; color: #30353a; font: inherit; font-size: 12px; line-height: 1.5; }
+        .td-interview-reschedule-message::placeholder { color: #95a0ae; }
+        .td-interview-reschedule-message:focus { border-color: #55bf91; outline: 2px solid rgba(85, 191, 145, .17); }
+        .td-interview-reschedule-char-count { margin-top: 5px; color: #8491a3; font-size: 10px; text-align: right; }
+        .td-interview-reschedule-error { margin-top: 10px; color: #b03d3a; font-size: 11px; }
+        .td-interview-reschedule-modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 13px 28px 18px; }
+        .td-interview-reschedule-modal-footer button { min-width: 112px; min-height: 40px; padding: 8px 16px; border: 1px solid #d1dae5; border-radius: 8px; background: #fff; color: #354052; font-size: 12px; font-weight: 650; cursor: pointer; }
+        .td-interview-reschedule-modal-footer button.is-cancel:hover { border-color: #aab7c7; background: #f8fafc; }
+        .td-interview-reschedule-modal-footer button.is-submit { border-color: #008e63; background: #008e63; color: #fff; }
+        .td-interview-reschedule-modal-footer button.is-submit:hover:not(:disabled) { border-color: #007752; background: #007752; }
+        .td-interview-reschedule-modal-footer button:disabled { opacity: .6; cursor: wait; }
+        .td-interview-detail-reschedule { margin-top: 13px; }
+        .td-interview-instructions-card > h2 { margin-bottom: 9px; }
+        .td-interview-instructions-card p { color: #596d87; font-size: 12px; line-height: 1.65; white-space: pre-line; }
+        .td-interview-preparation-cta { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid #cdeedd; border-radius: 11px; background: #effaf4; }
+        .td-interview-preparation-cta > span { display: grid; place-items: center; flex: 0 0 34px; color: #009767; }
+        .td-interview-preparation-cta > div { flex: 1; min-width: 0; }
+        .td-interview-preparation-cta h2 { margin: 0 0 4px; color: #292f32; font-size: 13px; }
+        .td-interview-preparation-cta p { color: #62748a; font-size: 11px; }
+        .td-interview-preparation-cta button { display: inline-flex; align-items: center; gap: 9px; min-height: 36px; padding: 8px 13px; border: 0; border-radius: 7px; background: #008e63; color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
+        .td-interview-preparation-cta button:hover { background: #007751; }
+        .td-interview-summary-card--prep { margin-bottom: 13px; }
+        .td-interview-summary-card--prep .td-interview-summary-icon { background: #fff8e9; color: #e99b16; }
+        .td-interview-summary-card--prep .td-interview-summary-copy > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+        .td-interview-summary-card--prep .td-interview-summary-copy > div span { display: inline-flex; align-items: center; gap: 5px; color: #72839a; font-size: 10px; }
+        .td-interview-preparation-tabs { display: flex; align-items: stretch; gap: 20px; margin-bottom: 18px; border-bottom: 1px solid #dfe5eb; }
+        .td-interview-preparation-tabs button { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 39px; padding: 0 2px; border: 0; background: transparent; color: #718097; font-size: 11px; font-weight: 650; cursor: pointer; }
+        .td-interview-preparation-tabs button.is-active { color: #008c62; }
+        .td-interview-preparation-tabs button.is-active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: #00a56b; content: ''; }
+        .td-interview-panel-heading { display: flex; align-items: center; gap: 12px; padding-bottom: 13px; border-bottom: 1px solid #eef1f4; }
+        .td-interview-prep-heading-icon, .td-interview-preparation-title > span { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; background: #e9fbf3; color: #00a36f; }
+        .td-interview-panel-heading > div:nth-child(2), .td-interview-preparation-title > div { flex: 1; min-width: 0; }
+        .td-interview-panel-heading h2, .td-interview-preparation-title h2 { margin: 0; color: #292e32; font-size: 14px; }
+        .td-interview-panel-heading p, .td-interview-preparation-title p { margin-top: 4px; color: #75849a; font-size: 10px; }
+        .td-interview-progress { display: flex; width: 190px; flex-direction: column; align-items: flex-end; gap: 5px; color: #009666; font-size: 10px; }
+        .td-interview-progress > span { display: block; width: 100%; height: 7px; overflow: hidden; border-radius: 99px; background: #e5eaf0; }
+        .td-interview-progress i { display: block; height: 100%; border-radius: inherit; background: #00a76c; transition: width .2s ease; }
+        .td-interview-checklist-items { display: flex; flex-direction: column; gap: 9px; padding-top: 15px; }
+        .td-interview-checklist-item { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 11px 13px; border: 1px solid #e0e6ec; border-radius: 9px; cursor: pointer; }
+        .td-interview-checklist-item > input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .td-interview-checklist-item:focus-within { outline: 2px solid #72d2ad; outline-offset: 2px; }
+        .td-interview-checkmark { display: grid; place-items: center; flex: 0 0 19px; width: 19px; height: 19px; border: 1px solid #cbd5e1; border-radius: 4px; color: #fff; }
+        .td-interview-checklist-item.is-complete .td-interview-checkmark { border-color: #00a36f; background: #00a36f; }
+        .td-interview-checklist-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
+        .td-interview-checklist-copy strong { color: #303438; font-size: 11px; }
+        .td-interview-checklist-copy small { color: #758198; font-size: 10px; line-height: 1.4; }
+        .td-interview-checklist-status { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; color: #708096; font-size: 10px; white-space: nowrap; }
+        .td-interview-checklist-item.is-complete .td-interview-checklist-status { color: #00a36f; font-weight: 700; }
+        .td-interview-checklist-status small { color: #9aa6b7; font-size: 9px; font-weight: 400; }
+        .td-interview-advice-panel { padding: 20px; }
+        .td-interview-preparation-title { display: flex; align-items: center; gap: 13px; margin-bottom: 18px; }
+        .td-interview-preparation-title > span { width: 34px; height: 34px; flex-basis: 34px; }
+        .td-interview-accordion-list { display: flex; flex-direction: column; gap: 8px; }
+        .td-interview-accordion { overflow: hidden; border: 1px solid #dfe6ed; border-radius: 9px; background: #fff; }
+        .td-interview-accordion > button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 49px; padding: 9px 13px; border: 0; background: #fff; text-align: left; cursor: pointer; }
+        .td-interview-accordion > button > strong { flex: 1; color: #2d3237; font-size: 11px; }
+        .td-interview-accordion > button > svg { color: #71839a; transition: transform .18s ease; }
+        .td-interview-accordion.is-open > button > svg { transform: rotate(180deg); }
+        .td-interview-accordion-number { display: grid; place-items: center; flex: 0 0 27px; width: 27px; height: 27px; border-radius: 50%; background: #e9fbf3; color: #009365; font-size: 10px; font-weight: 750; }
+        .td-interview-accordion-content { padding: 0 18px 15px 48px; color: #596d87; font-size: 11px; line-height: 1.6; }
+        .td-interview-accordion-content p { margin-bottom: 9px; }
+        .td-interview-accordion-content ul, .td-interview-question-answer ul { display: flex; flex-direction: column; gap: 5px; margin: 0; padding-left: 16px; }
+        .td-interview-accordion-content li::marker, .td-interview-question-answer li::marker { color: #00a36f; }
+        .td-interview-question-answer { margin: 0 13px 13px 53px; padding: 14px 16px; border: 1px solid #e3f4eb; border-radius: 9px; background: #f7fbf9; color: #596d87; font-size: 11px; line-height: 1.6; }
+        .td-interview-question-answer ul { margin-top: 9px; }
         .td-invitations-page { width: 100%; max-width: 1180px; margin: 0 auto; padding: 28px 18px 48px; color: #202b3d; }
+        @media (max-width: 1080px) {
+          .td-interview-list-toolbar { align-items: flex-start; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+          .td-interview-list-filters { width: 100%; padding-bottom: 0; }
+          .td-interview-search { flex: 1; }
+          .td-interview-search input { width: 100%; }
+          .td-interview-select-wrap { flex: 0 0 auto; }
+        }
         .td-invitations-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
         .td-invitations-heading h1 { margin: 4px 0 2px; color: #202124; font-size: 30px; line-height: 1.2; font-weight: 800; }
         .td-invitations-heading p { max-width: 580px; color: #6b7280; font-size: 14px; line-height: 1.5; }
@@ -14873,6 +15827,93 @@ export default function TeacherDashboard() {
         .td-interview-checklist-card li { display: flex; align-items: flex-start; gap: 5px; color: #687074; font-size: 8px; line-height: 1.4; }
         .td-interview-checklist-card li svg { flex: 0 0 auto; }
         @media (max-width: 768px) {
+          .td-interview-modal-backdrop { align-items: center; padding: 12px; }
+          .td-interview-info-modal { max-height: 92vh; border-radius: 14px; }
+          .td-interview-info-modal-header { padding: 18px 17px 14px; }
+          .td-interview-info-modal-header h2 { font-size: 20px; }
+          .td-interview-info-modal-header p { font-size: 11px; }
+          .td-interview-info-modal-body { padding: 18px 17px; }
+          .td-interview-modal-entity-heading, .td-interview-modal-job-heading { gap: 11px; margin-bottom: 18px; }
+          .td-interview-modal-school-logo { flex-basis: 54px; width: 54px; height: 54px; border-radius: 10px; }
+          .td-interview-modal-title-line h3 { font-size: 16px; }
+          .td-interview-private-badge { padding: 4px 6px; font-size: 10px; }
+          .td-interview-modal-entity-heading p, .td-interview-modal-job-heading > div > strong { font-size: 11px; }
+          .td-interview-modal-job-meta { gap: 6px 10px; margin-top: 9px; }
+          .td-interview-modal-job-meta span { font-size: 10px; }
+          .td-interview-modal-section { margin-top: 18px; }
+          .td-interview-modal-section p, .td-interview-modal-section li { font-size: 11px; }
+          .td-interview-modal-facts { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; }
+          .td-interview-modal-facts > div { min-height: 62px; padding: 10px 12px; }
+          .td-interview-modal-facts strong { font-size: 11px; }
+          .td-interview-info-modal-footer { padding: 11px 17px; }
+          .td-interview-reschedule-modal { max-height: 92vh; border-radius: 14px; }
+          .td-interview-reschedule-modal-header { padding: 18px 17px 14px; }
+          .td-interview-reschedule-modal-header h2 { font-size: 20px; }
+          .td-interview-reschedule-modal-header p { font-size: 11px; }
+          .td-interview-reschedule-modal-body { padding: 2px 17px 15px; }
+          .td-interview-reschedule-suggestions { align-items: flex-start; }
+          .td-interview-reschedule-suggestions h3 { font-size: 12px; }
+          .td-interview-reschedule-suggestions p { font-size: 10px; }
+          .td-interview-reschedule-option { grid-template-columns: 27px minmax(0, 1fr) 28px; gap: 7px; }
+          .td-interview-reschedule-option-check { grid-column: 1; grid-row: 1 / span 2; }
+          .td-interview-reschedule-option-date { grid-column: 2; }
+          .td-interview-reschedule-option-time { grid-column: 2; }
+          .td-interview-reschedule-option-remove { grid-column: 3; grid-row: 1; }
+          .td-interview-reschedule-option-date input, .td-interview-reschedule-option-time select { height: 40px; font-size: 11px; }
+          .td-interview-reschedule-message-label { margin-top: 19px; }
+          .td-interview-reschedule-message { min-height: 92px; }
+          .td-interview-reschedule-modal-footer { padding: 11px 17px 15px; }
+          .td-interview-reschedule-modal-footer button { flex: 1; min-width: 0; }
+          .td-interviews-page, .td-interview-detail-page, .td-interview-preparation-page { padding: 4px 0 90px; }
+          .td-interviews-heading { align-items: flex-start; flex-direction: column; gap: 13px; margin-bottom: 18px; }
+          .td-interviews-heading h1 { font-size: 25px; }
+          .td-interview-list-header-actions { width: 100%; }
+          .td-interview-list-header-actions > button { flex: 1; }
+          .td-interview-calendar-button { min-height: 36px; }
+          .td-interview-list-toolbar { gap: 10px; }
+          .td-interview-list-tabs { width: 100%; justify-content: space-between; gap: 12px; }
+          .td-interview-list-tabs button { min-height: 38px; font-size: 11px; }
+          .td-interview-list-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+          .td-interview-search { grid-column: 1 / -1; }
+          .td-interview-select-wrap { justify-content: space-between; min-width: 0; padding: 0 7px; }
+          .td-interview-select-wrap select { min-width: 0; max-width: 100px; font-size: 10px; }
+          .td-interview-list-section { padding-top: 18px; }
+          .td-interview-list-section-heading { align-items: flex-start; flex-direction: column; }
+          .td-interview-list-card { align-items: flex-start; flex-wrap: wrap; gap: 11px; padding: 12px; }
+          .td-interview-list-school-mark { flex-basis: 47px; width: 47px; height: 47px; }
+          .td-interview-list-school-mark svg { width: 20px; }
+          .td-interview-list-card-copy { flex-basis: calc(100% - 60px); }
+          .td-interview-list-card-actions { flex-basis: 100%; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 58px; }
+          .td-interview-list-card-actions button { min-width: 120px; }
+          .td-interview-list-meta { gap: 6px 12px; }
+          .td-interview-workspace-breadcrumb { flex-wrap: wrap; gap: 5px; font-size: 9px; }
+          .td-interview-detail-status { position: static; margin: -4px 0 10px; }
+          .td-interview-workspace-heading { align-items: flex-start; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+          .td-interview-workspace-heading h1 { font-size: 24px; }
+          .td-interview-summary-card { align-items: flex-start; gap: 11px; padding: 13px; }
+          .td-interview-summary-icon { flex-basis: 48px; width: 48px; height: 48px; }
+          .td-interview-summary-copy h2 { gap: 6px; font-size: 14px; }
+          .td-interview-summary-copy > strong { font-size: 11px; }
+          .td-interview-summary-links { flex-wrap: wrap; gap: 8px; }
+          .td-interview-information-card, .td-interview-instructions-card, .td-interview-preparation-panel { padding: 14px; }
+          .td-interview-information-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+          .td-interview-information-grid > div { min-height: 56px; }
+          .td-interview-preparation-cta { align-items: flex-start; flex-wrap: wrap; padding: 14px; }
+          .td-interview-preparation-cta > div { flex-basis: calc(100% - 50px); }
+          .td-interview-preparation-cta button { width: 100%; justify-content: center; }
+          .td-interview-preparation-tabs { gap: 13px; overflow-x: auto; }
+          .td-interview-preparation-tabs button { gap: 5px; min-height: 38px; font-size: 10px; white-space: nowrap; }
+          .td-interview-panel-heading { align-items: flex-start; flex-wrap: wrap; gap: 9px; }
+          .td-interview-progress { flex-basis: 100%; width: 100%; }
+          .td-interview-checklist-item { align-items: flex-start; gap: 9px; padding: 11px; }
+          .td-interview-checkmark { margin-top: 1px; }
+          .td-interview-checklist-status { font-size: 9px; }
+          .td-interview-checklist-copy strong { font-size: 10px; }
+          .td-interview-checklist-copy small { font-size: 9px; }
+          .td-interview-accordion > button { gap: 8px; padding: 9px; }
+          .td-interview-accordion > button > strong { font-size: 10px; }
+          .td-interview-accordion-content { padding: 0 12px 13px 44px; font-size: 10px; }
+          .td-interview-question-answer { margin: 0 9px 10px 44px; padding: 11px; font-size: 10px; }
           .td-invitations-page { padding: 18px 14px 90px; }
           .td-invitations-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
           .td-invitations-heading h1 { font-size: 25px; }
