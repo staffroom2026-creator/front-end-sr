@@ -115,6 +115,7 @@ export default function PublicRoute({ children }) {
       }
     }
 
+    if (role === 'user' && ['/signin', '/admin-signin', '/sch-info'].includes(location.pathname)) return <Navigate to="/account" replace />;
     if (role && ['teacher', 'school', 'admin', 'police'].includes(role)) {
       const dashboardMap = {
         teacher: '/teacher-dashboard',

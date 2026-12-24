@@ -11,6 +11,9 @@ export const internalAdminService = {
   getJob: (jobId) => api.get(resourcePath('jobs', jobId)),
   updateJobStatus: (jobId, payload) => api.patch(`${resourcePath('jobs', jobId)}/status`, payload),
 
+  getSchoolMembership: (schoolId) => api.get(`${resourcePath('schools', schoolId)}/membership`),
+  assignSchoolMembership: (schoolId, payload) => api.post(`${resourcePath('schools', schoolId)}/membership`, payload),
+  revokeSchoolMembership: (schoolId, userId) => api.delete(`${resourcePath('schools', schoolId)}/membership`, { data: { user_id: userId } }),
   getSchools: (params = {}) => api.get(resourcePath('schools'), { params }),
   getSchool: (schoolId) => api.get(resourcePath('schools', schoolId)),
   updateSchoolStatus: (schoolId, payload) => api.patch(`${resourcePath('schools', schoolId)}/status`, payload),
