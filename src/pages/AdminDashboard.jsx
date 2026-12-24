@@ -1466,12 +1466,12 @@ export default function AdminDashboard() {
       const payload = response?.data?.data ?? response?.data ?? {};
       const profile = payload?.profile || payload?.school_profile || payload?.school || {};
       const account = payload?.user || payload;
-      const mergedProfile = { ...account, ...profile };
+      const mergedProfile = profile.school_id ? profile : { ...account, ...profile };
 
       setSchoolProfile(mergedProfile);
       setSchoolNameValue(mergedProfile.school_name || schoolNameValue);
-      setEmailValue(mergedProfile.email || account.email || emailValue);
-      setPhoneValue(mergedProfile.phone || account.phone || phoneValue);
+      setEmailValue(mergedProfile.school_id ? (mergedProfile.email ?? '') : (mergedProfile.email || account.email || emailValue));
+      setPhoneValue(mergedProfile.school_id ? (mergedProfile.phone ?? '') : (mergedProfile.phone || account.phone || phoneValue));
       setWebsiteValue(mergedProfile.website || websiteValue);
       setAddressValue(mergedProfile.address || addressValue);
       setSchoolLogoPreview(toAssetUrl(mergedProfile.logo_url || mergedProfile.school_logo || mergedProfile.logo || schoolLogoPreview));
@@ -1798,15 +1798,15 @@ export default function AdminDashboard() {
       const payload = response?.data?.data ?? response?.data ?? {};
       const profile = payload?.profile ?? payload?.school_profile ?? payload?.school ?? payload?.data?.profile ?? {};
       const userProfile = payload?.user ?? payload?.data?.user ?? {};
-      const mergedProfile = { ...userProfile, ...profile };
+      const mergedProfile = profile.school_id ? profile : { ...userProfile, ...profile };
 
       setSchoolProfile(mergedProfile);
 
       const locationFromProfile = getSchoolLocation(mergedProfile);
 
-      const nextSchoolName = mergedProfile?.school_name || user?.school_name || user?.full_name || "";
-      const nextEmail = mergedProfile?.email || user?.email || "";
-      const nextPhone = mergedProfile?.phone || user?.phone || "";
+      const nextSchoolName = mergedProfile.school_id ? (mergedProfile.school_name ?? '') : (mergedProfile?.school_name || user?.school_name || user?.full_name || '');
+      const nextEmail = mergedProfile.school_id ? (mergedProfile.email ?? '') : (mergedProfile?.email || user?.email || '');
+      const nextPhone = mergedProfile.school_id ? (mergedProfile.phone ?? '') : (mergedProfile?.phone || user?.phone || '');
       const nextWebsite = mergedProfile?.website || user?.website || "";
       const nextAddress = [
         mergedProfile?.address,

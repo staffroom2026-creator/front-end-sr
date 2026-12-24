@@ -4,6 +4,7 @@ import { useAuth } from '../context/authContext.js';
 import { apiErrorMessage } from '../services/api';
 import { internalAdminService } from '../services/internalAdminService';
 import InternalAdminSettings from './InternalAdminSettings';
+import SchoolMembershipPanel from '../components/SchoolMembershipPanel';
 import {
   FiBell,
   FiBriefcase,
@@ -304,9 +305,10 @@ function SchoolProfileView({ school, onBack, onStatusChange }) {
         ].map(([label, value]) => <div key={label} className="internal-admin-school-stat"><small>{label}</small><strong>{value}</strong></div>)}
       </div>
 
+      <SchoolMembershipPanel key={school.school_id} schoolId={school.school_id} />
       <section className="internal-admin-school-profile-panel internal-admin-school-timeline"><h3>Activity Timeline</h3>{(school.activity_timeline || school.activity || []).map((item) => <div className="internal-admin-timeline-item" key={item.activity_id || item.id || item.created_at}><span>✓</span><div><strong>{item.description || item.action || 'School activity'}</strong><small>{item.created_at || ''}</small></div></div>)}</section>
 
-      <section className="internal-admin-school-profile-panel internal-admin-school-information"><h3>School Information</h3><div className="internal-admin-school-info-grid"><div><small>School Name</small><strong>{school.name}</strong><small>School Type</small><strong>{school.type}</strong><small>Location</small><strong>Nigeria, {school.location.replace('Nigeria', '').trim()}</strong></div><div><small>Contact Information</small><strong>{school.email}</strong><strong>+234 801 234 5678</strong></div></div></section>
+      <section className="internal-admin-school-profile-panel internal-admin-school-information"><h3>School Information</h3><div className="internal-admin-school-info-grid"><div><small>School Name</small><strong>{school.name}</strong><small>School Type</small><strong>{school.type}</strong><small>Location</small><strong>Nigeria, {school.location.replace('Nigeria', '').trim()}</strong></div><div><small>Contact Information</small><strong>{school.email}</strong><strong>{school.phone || 'Not provided'}</strong></div></div></section>
 
       <section className="internal-admin-school-profile-panel internal-admin-school-recent-jobs"><div className="internal-admin-school-panel-heading"><h3>Recent Jobs</h3><button type="button" onClick={onBack}>View All</button></div><div className="internal-admin-school-jobs-heading"><span>Role</span><span>Type</span><span>Apps</span><span>Posted</span><span>Status</span></div>{(school.recent_jobs || school.jobs || []).map((job) => <div className="internal-admin-school-job-row" key={job.job_id || job.id}><strong>{job.title || job.role}</strong><span>{job.employment_type || job.type || 'Not provided'}</span><span>{job.applications_count ?? 0}</span><span>{job.posted_at || job.created_at || ''}</span><span className="internal-admin-school-status active">{String(job.status || '').replace(/_/g, ' ')}</span></div>)}</section>
     </section>
