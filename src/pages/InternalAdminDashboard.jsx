@@ -62,14 +62,19 @@ const roleIcons = {
   'Operations Admin': FiBriefcase,
 };
 
-const adminRoleOptions = ['Super Admin', 'Operations Admin', 'Verification Admin', 'Support Admin'];
-
-const adminRoleDescriptions = {
-  'Super Admin': 'Unrestricted access to Staffroom global infrastructure, sensitive encryption keys, fiscal configurations, and executive user management.',
-  'Operations Admin': 'Oversee day-to-day ecosystem ops: manage educators, institutional accounts, hiring pipelines, and automated reporting systems.',
-  'Verification Admin': 'Dedicated authority for TRCN teacher credentials, identity audits, school accreditation checks, and regulatory compliance.',
-  'Support Admin': 'Manage incoming educator help tickets, school onboarding queries, dispute mediation, and localized account resolutions.',
+const permissionModuleIcons = {
+  jobs: FiBriefcase,
+  schools: FiGrid,
+  users: FiUsers,
+  applications: FiClipboard,
+  verification: FiShield,
+  reports: FiBarChart2,
+  admins: FiUserCheck,
+  settings: FiSettings,
 };
+
+const adminRoleOptions = ['Super Admin', 'Operations Admin', 'Verification Admin', 'Support Admin'];
+const adminPermissionActions = ['view', 'create', 'edit', 'approve', 'delete'];
 
 const adminPermissionMatrix = [
   { key: 'users', module: 'Users (Teachers & Schools)', description: 'Core identity registries and credential records', permissions: { view: true, create: false, edit: true, approve: false, delete: false } },
@@ -364,7 +369,9 @@ export default function InternalAdminDashboard() {
   const [adminTimeFilter, setAdminTimeFilter] = useState('Any time');
   const [adminPage, setAdminPage] = useState(1);
   const [selectedAdmin, setSelectedAdmin] = useState(null);
-  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [adminInviteSuccess, setAdminInviteSuccess] = useState(null);
+  const [isSendingAdminInvite, setIsSendingAdminInvite] = useState(false);
+  const [expandedPermissionModules, setExpandedPermissionModules] = useState({ jobs: true });
   const [inviteSuccess, setInviteSuccess] = useState(null);
   const [isInviteSuccessClosing, setIsInviteSuccessClosing] = useState(false);
   const [addAdminStep, setAddAdminStep] = useState(1);
@@ -582,19 +589,30 @@ export default function InternalAdminDashboard() {
     }
   };
 
-  const sendAdminInvitation = () => runAction(
-    () => internalAdminService.createInvitation({
-      first_name: addAdminForm.firstName.trim(),
-      last_name: addAdminForm.lastName.trim(),
-      email: addAdminForm.email.trim(),
-      admin_role: addAdminForm.role,
-      permissions: addAdminForm.permissions?.matrix || {},
-    }),
-    'The administrator invitation was sent successfully.',
-  ).then(() => {
-    setShowInviteModal(false);
-    resetAddAdminFlow();
-  });
+  const sendAdminInvitation = async () => {
+    if (isSendingAdminInvite) return;
+    setActionError('');
+    setIsSendingAdminInvite(true);
+    try {
+      await internalAdminService.createInvitation({
+        first_name: addAdminForm.firstName.trim(),
+        last_name: addAdminForm.lastName.trim(),
+        email: addAdminForm.email.trim(),
+        admin_role: addAdminForm.role,
+        permissions: addAdminForm.permissions?.matrix || {},
+      });
+      setAdminInviteSuccess({
+        name: `${addAdminForm.firstName} ${addAdminForm.lastName}`.trim(),
+        email: addAdminForm.email.trim(),
+        role: addAdminForm.role,
+      });
+      void loadDashboardData();
+    } catch (error) {
+      setActionError(apiErrorMessage(error, 'The administrator invitation could not be sent.'));
+    } finally {
+      setIsSendingAdminInvite(false);
+    }
+  };
 
   const activeTabLabel = navItems.find(([key]) => key === activeTab)?.[1] || 'Dashboard';
   const visibleJobs = jobs;
@@ -642,7 +660,10 @@ export default function InternalAdminDashboard() {
   const isStepOneValid = addAdminForm.firstName.trim() && addAdminForm.lastName.trim() && /\S+@\S+\.\S+/.test(addAdminForm.email);
   const resetAddAdminFlow = () => {
     setAddAdminStep(1);
-    setShowInviteModal(false);
+    setAdminInviteSuccess(null);
+    setIsSendingAdminInvite(false);
+    setActionError('');
+    setExpandedPermissionModules({ jobs: true });
     setAddAdminForm({
       firstName: '',
       lastName: '',
@@ -654,7 +675,54 @@ export default function InternalAdminDashboard() {
       },
     });
   };
+  const updateAdminPermission = (moduleKey, permissionKey, enabled) => {
+    const module = adminPermissionMatrix.find((item) => item.key === moduleKey);
+    if (!module) return;
+    setAddAdminForm((current) => ({
+      ...current,
+      permissions: {
+        ...(current.permissions || {}),
+        matrix: {
+          ...buildPermissionMatrixForRole(current.role),
+          ...(current.permissions?.matrix || {}),
+          [moduleKey]: {
+            ...(current.permissions?.matrix?.[moduleKey] || module.permissions),
+            [permissionKey]: enabled,
+          },
+        },
+      },
+    }));
+  };
+  const updateAdminModulePermissions = (moduleKey, enabled) => {
+    const module = adminPermissionMatrix.find((item) => item.key === moduleKey);
+    if (!module) return;
+    setAddAdminForm((current) => ({
+      ...current,
+      permissions: {
+        ...(current.permissions || {}),
+        matrix: {
+          ...buildPermissionMatrixForRole(current.role),
+          ...(current.permissions?.matrix || {}),
+          [moduleKey]: Object.fromEntries(adminPermissionActions.map((action) => [action, enabled])),
+        },
+      },
+    }));
+  };
+  const updateAllAdminPermissions = (enabled) => {
+    setAddAdminForm((current) => ({
+      ...current,
+      permissions: {
+        ...(current.permissions || {}),
+        matrix: Object.fromEntries(adminPermissionMatrix.map((module) => [
+          module.key,
+          Object.fromEntries(adminPermissionActions.map((action) => [action, enabled])),
+        ])),
+      },
+    }));
+  };
   const selectedRoleMatrix = addAdminForm.permissions?.matrix || buildPermissionMatrixForRole(addAdminForm.role);
+  const selectedAdminPermissionCount = Object.values(selectedRoleMatrix).flatMap((permissions) => Object.values(permissions)).filter(Boolean).length;
+  const totalAdminPermissionCount = adminPermissionMatrix.length * adminPermissionActions.length;
   const adminTotalPages = Number(pagination.admins.last_page || 1);
   const auditTotalPages = Math.max(1, Number(auditPagination.last_page || 1));
   const auditTotal = Number(auditPagination.total ?? auditLog.length);
@@ -1066,27 +1134,27 @@ export default function InternalAdminDashboard() {
               </section>
             ) : activeTab === 'add-admin' ? (
               <section className="internal-admin-add-admin-flow">
-                <div className="internal-admin-add-admin-breadcrumb">Admin management <span>›</span> Add New Admin</div>
+                <div className="internal-admin-add-admin-breadcrumb">Admin Management <span>›</span> Add New Administrator</div>
 
                 <div className="internal-admin-add-admin-header-row">
-                  <h1>Add New Admin</h1>
+                  <h1>Add New Administrator</h1>
                   <div className="internal-admin-add-admin-status-pill">
                     <span className="internal-admin-add-admin-status-dot" aria-hidden="true" />
-                    AUTH STEP: {String(addAdminStep).padStart(2, '0')} OF 03
+                    STEP {String(addAdminStep).padStart(2, '0')} OF 03
                   </div>
                 </div>
 
                 <p className="internal-admin-add-admin-subtitle">
-                  Invite a new administrator to help manage Staffroom governance and school networks.
+                  Create an internal administrator, assign a role and set access permissions.
                 </p>
 
                 <div className="internal-admin-add-admin-steps">
                   {[1, 2, 3].map((step) => (
                     <div key={step} className={`internal-admin-add-admin-step ${addAdminStep === step ? 'is-active' : ''} ${addAdminStep > step ? 'is-done' : ''}`}>
-                      <span className="internal-admin-add-admin-step-number">{step}</span>
+                      <span className="internal-admin-add-admin-step-number">{addAdminStep > step ? <FiCheck size={15} /> : step}</span>
                       <div className="internal-admin-add-admin-step-copy">
                         <strong>{step === 1 ? 'Admin Details' : step === 2 ? 'Role & Permissions' : 'Review & Send'}</strong>
-                        <small>{step === 1 ? (addAdminStep === 1 ? 'In Progress' : 'Completed') : step === 2 ? (addAdminStep === 2 ? 'In Progress' : addAdminStep > 2 ? 'Completed' : 'Next Step') : (addAdminStep === 3 ? 'In Progress' : 'Upcoming')}</small>
+                        <small>{addAdminStep > step ? 'Completed' : addAdminStep === step ? (step === 3 ? 'Confirm details and invite' : 'In progress') : 'Upcoming'}</small>
                       </div>
                       {step < 3 && <span className="internal-admin-add-admin-step-line" aria-hidden="true" />}
                     </div>
@@ -1096,349 +1164,216 @@ export default function InternalAdminDashboard() {
                 <div className="internal-admin-add-admin-card">
                   {addAdminStep === 1 ? (
                     <>
-                      <div className="internal-admin-add-admin-card-label">STEP 01</div>
-                      <h2>Personal &amp; Contact Information</h2>
+                      <div className="internal-admin-add-admin-card-label">STEP 01 OF 03</div>
+                      <h2>Admin Details</h2>
+                      <p className="internal-admin-add-admin-card-description">Enter the administrator’s basic information. They will receive an email invitation to activate their account.</p>
 
                       <div className="internal-admin-add-admin-field-group">
                         <label className="internal-admin-add-admin-field">
-                          <span>First Name</span>
+                          <span>First Name <b>*</b></span>
                           <div className={`internal-admin-add-admin-input-shell ${addAdminForm.firstName.trim() ? 'has-value' : ''}`}>
                             <input
+                              placeholder="Enter first name"
+                              autoComplete="given-name"
                               value={addAdminForm.firstName}
                               onChange={(event) => setAddAdminForm((current) => ({ ...current, firstName: event.target.value }))}
                             />
-                            {addAdminForm.firstName.trim() && <span className="internal-admin-add-admin-valid-mark" aria-hidden="true"><FiCheck size={14} /></span>}
                           </div>
                         </label>
 
                         <label className="internal-admin-add-admin-field">
-                          <span>Last Name</span>
+                          <span>Last Name <b>*</b></span>
                           <div className={`internal-admin-add-admin-input-shell ${addAdminForm.lastName.trim() ? 'has-value' : ''}`}>
                             <input
+                              placeholder="Enter last name"
+                              autoComplete="family-name"
                               value={addAdminForm.lastName}
                               onChange={(event) => setAddAdminForm((current) => ({ ...current, lastName: event.target.value }))}
                             />
-                            {addAdminForm.lastName.trim() && <span className="internal-admin-add-admin-valid-mark" aria-hidden="true"><FiCheck size={14} /></span>}
                           </div>
                         </label>
 
                         <label className="internal-admin-add-admin-field">
-                          <span>Work Email Address</span>
+                          <span>Work Email Address <b>*</b></span>
                           <div className={`internal-admin-add-admin-input-shell ${/\S+@\S+\.\S+/.test(addAdminForm.email) ? 'has-value' : ''}`}>
                             <span className="internal-admin-add-admin-input-icon" aria-hidden="true"><FiMail size={16} /></span>
                             <input
+                              type="email"
+                              placeholder="Enter work email address"
+                              autoComplete="email"
                               value={addAdminForm.email}
                               onChange={(event) => setAddAdminForm((current) => ({ ...current, email: event.target.value }))}
                             />
-                            {/\S+@\S+\.\S+/.test(addAdminForm.email) && <span className="internal-admin-add-admin-valid-mark" aria-hidden="true"><FiCheck size={14} /></span>}
                           </div>
                         </label>
                       </div>
                     </>
                   ) : addAdminStep === 2 ? (
                     <>
-                      <div className="internal-admin-add-admin-card-label">STEP 02</div>
+                      <div className="internal-admin-add-admin-card-label">STEP 02 OF 03</div>
                       <h2>Role &amp; Permissions</h2>
+                      <p className="internal-admin-add-admin-card-description">Define the administrator’s responsibility and choose which modules and actions they can access.</p>
 
-                      <div className="internal-admin-add-admin-role-summary">
-                        <div className="internal-admin-add-admin-role-avatar">DO</div>
-                        <div className="internal-admin-add-admin-role-summary-copy">
-                          <div className="internal-admin-add-admin-role-summary-header">
-                            <strong>{`${addAdminForm.firstName} ${addAdminForm.lastName}`.trim() || 'David Okafor'}</strong>
-                            <span className="internal-admin-add-admin-role-badge">DRAFT INVITATION</span>
-                          </div>
-                          <div className="internal-admin-add-admin-role-contact">
-                            <span>
-                              <FiMail size={12} />
-                              <em>{addAdminForm.email}</em>
-                            </span>
-                            <span>
-                              <FiCheck size={12} />
-                              <em>+234 803 123 4567</em>
-                            </span>
-                          </div>
-                        </div>
+                      <label className="internal-admin-add-admin-field internal-admin-role-name-field">
+                        <span>Role name <b>*</b></span>
+                        <select
+                          value={addAdminForm.role}
+                          onChange={(event) => setAddAdminForm((current) => ({
+                            ...current,
+                            role: event.target.value,
+                            permissions: {
+                              ...(adminRoleDefaults[event.target.value] || {}),
+                              matrix: buildPermissionMatrixForRole(event.target.value),
+                            },
+                          }))}
+                        >
+                          {adminRoleOptions.map((role) => <option value={role} key={role}>{role}</option>)}
+                        </select>
+                        <small>Choose a supported Staffroom administrator role. You can adjust its module access below.</small>
+                      </label>
+
+                      <div className="internal-admin-module-permissions-heading">
+                        <div><h3>Module Permissions</h3><p>Choose modules and actions this administrator can access.</p></div>
+                        <label className="internal-admin-permission-select-all">
+                          <input type="checkbox" checked={selectedAdminPermissionCount === totalAdminPermissionCount} onChange={(event) => updateAllAdminPermissions(event.target.checked)} />
+                          Select all
+                        </label>
                       </div>
 
-                      <div className="internal-admin-role-picker-header">
-                        <span>Select Primary Administrative Role</span>
-                        <small>Roles</small>
-                      </div>
-
-                      <div className="internal-admin-role-options">
-                        {adminRoleOptions.map((role) => (
-                          <button
-                            key={role}
-                            type="button"
-                            className={`internal-admin-role-option ${addAdminForm.role === role ? 'is-selected' : ''}`}
-                            onClick={() => setAddAdminForm((current) => ({
-                              ...current,
-                              role,
-                              permissions: {
-                                ...(adminRoleDefaults[role] || current.permissions),
-                                matrix: buildPermissionMatrixForRole(role),
-                              },
-                            }))}
-                          >
-                            <div className="internal-admin-role-option-top-row">
-                              <span className="internal-admin-role-option-icon">{React.createElement(roleIcons[role] || FiUser, { size: 14 })}</span>
-                              {addAdminForm.role === role && <span className="internal-admin-role-option-check"><FiCheck size={12} /></span>}
-                            </div>
-                            <strong>{role}</strong>
-                            <p>{adminRoleDescriptions[role]}</p>
-                            <div className="internal-admin-role-option-meta">
-                              <span>{role === 'Super Admin' ? '8 / 8 modules unlocked' : role === 'Operations Admin' ? '6 / 8 advanced edit' : role === 'Verification Admin' ? '4 / 8 compliance keepers' : '3 / 8 read & resolve scope'}</span>
-                              <span className="internal-admin-role-option-tag">{role === 'Super Admin' ? 'All access' : role === 'Operations Admin' ? 'Advanced edit' : role === 'Verification Admin' ? 'Compliance' : 'Support'}</span>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="internal-admin-permission-box">
-                        <div className="internal-admin-permission-box-header">
-                          <h3>Permissions inherited from {addAdminForm.role}</h3>
-                          <button
-                            type="button"
-                            className="internal-admin-permission-reset"
-                            onClick={() => setAddAdminForm((current) => ({
-                              ...current,
-                              permissions: {
-                                ...(adminRoleDefaults[current.role] || {}),
-                                matrix: buildPermissionMatrixForRole(current.role),
-                              },
-                            }))}
-                          >
-                            Reset
-                          </button>
-                        </div>
-
-                        <div className="internal-admin-permission-table" role="table" aria-label="Permission matrix">
-                          <div className="internal-admin-permission-table-head" role="row">
-                            <span role="columnheader">Resource / Module</span>
-                            {['View', 'Create', 'Edit', 'Approve', 'Delete'].map((label) => (
-                              <span key={label} role="columnheader">{label}</span>
-                            ))}
-                          </div>
-
-                          {adminPermissionMatrix.map((row) => {
-                            const permissionState = addAdminForm.permissions?.matrix?.[row.key] || row.permissions;
-                            return (
-                              <div key={row.module} className="internal-admin-permission-table-row" role="row">
-                                <div className="internal-admin-permission-module" role="cell">
-                                  <span className="internal-admin-permission-module-name">{row.module}</span>
-                                  <small>{row.description}</small>
-                                </div>
-                                {['view', 'create', 'edit', 'approve', 'delete'].map((key) => (
-                                  <button
-                                    key={`${row.module}-${key}`}
-                                    type="button"
-                                    className={`internal-admin-permission-cell ${permissionState[key] ? 'is-enabled' : 'is-disabled'}`}
-                                    role="cell"
-                                    aria-label={`${row.module} ${key} ${permissionState[key] ? 'enabled' : 'disabled'}`}
-                                    onClick={() => setAddAdminForm((current) => ({
-                                      ...current,
-                                      permissions: {
-                                        ...(current.permissions || {}),
-                                        ...((adminRoleDefaults[current.role] || {})),
-                                        matrix: {
-                                          ...(current.permissions?.matrix || {}),
-                                          [row.key]: {
-                                            ...(current.permissions?.matrix?.[row.key] || row.permissions),
-                                            [key]: !permissionState[key],
-                                          },
-                                        },
-                                      },
-                                    }))}
-                                  >
-                                    {permissionState[key] ? <FiCheck size={12} /> : '—'}
-                                  </button>
-                                ))}
+                      <div className="internal-admin-module-permission-list">
+                        {adminPermissionMatrix.map((module) => {
+                          const permissionState = selectedRoleMatrix[module.key] || module.permissions;
+                          const selectedCount = adminPermissionActions.filter((action) => permissionState[action]).length;
+                          const expanded = Boolean(expandedPermissionModules[module.key]);
+                          const moduleIcon = permissionModuleIcons[module.key] || FiGrid;
+                          return (
+                            <section key={module.key} className={`internal-admin-module-permission-card ${selectedCount ? 'has-permissions' : ''}`}>
+                              <div className="internal-admin-module-permission-header">
+                                <label className="internal-admin-module-permission-select" aria-label={`Toggle all ${module.module} permissions`}>
+                                  <input type="checkbox" checked={selectedCount === adminPermissionActions.length} onChange={(event) => updateAdminModulePermissions(module.key, event.target.checked)} />
+                                </label>
+                                <span className="internal-admin-module-permission-icon">{React.createElement(moduleIcon, { size: 17 })}</span>
+                                <div className="internal-admin-module-permission-title"><strong>{module.module}</strong><small>{module.description}</small></div>
+                                <span className="internal-admin-module-permission-count">{selectedCount} of {adminPermissionActions.length} selected</span>
+                                <button type="button" className="internal-admin-module-permission-toggle" aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} ${module.module} permissions`} onClick={() => setExpandedPermissionModules((current) => ({ ...current, [module.key]: !current[module.key] }))}><FiChevronDown size={17} /></button>
                               </div>
-                            );
-                          })}
-                        </div>
+                              {expanded && (
+                                <div className="internal-admin-module-permission-actions">
+                                  {adminPermissionActions.map((action) => {
+                                    const actionLabel = action.charAt(0).toUpperCase() + action.slice(1);
+                                    const actionDescription = {
+                                      view: `Access and browse ${module.module.toLowerCase()}.`,
+                                      create: `Create new ${module.module.toLowerCase()} records.`,
+                                      edit: `Update existing ${module.module.toLowerCase()} records.`,
+                                      approve: `Review and approve ${module.module.toLowerCase()} changes.`,
+                                      delete: `Remove ${module.module.toLowerCase()} records.`,
+                                    }[action];
+                                    return (
+                                      <label className="internal-admin-module-permission-action" key={action}>
+                                        <input type="checkbox" checked={Boolean(permissionState[action])} onChange={(event) => updateAdminPermission(module.key, action, event.target.checked)} />
+                                        <span><strong>{actionLabel} {module.module}</strong><small>{actionDescription}</small></span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </section>
+                          );
+                        })}
                       </div>
                     </>
                   ) : (
                     <>
-                      <div className="internal-admin-add-admin-card-label">STEP 03</div>
-                      <h2>Review &amp; Send</h2>
+                      <div className="internal-admin-add-admin-card-label">STEP 03 OF 03</div>
+                      <h2>Review &amp; Send Invitation</h2>
+                      <p className="internal-admin-add-admin-card-description">Review the administrator’s details, role and access before sending the invitation.</p>
 
-                      <div className="internal-admin-review-admin-flow">
-                        <div className="internal-admin-review-header-row">
-                          <div className="internal-admin-review-header-copy">
-                            <div className="internal-admin-review-breadcrumb">USERS / INTERNAL ADMINS / ADD NEW ADMIN / REVIEW</div>
-                            <div className="internal-admin-review-security">✓ SECURITY PROVISIONING LEVEL 3</div>
-                            <h1>Review Administrator</h1>
-                            <p>Review the administrator profile, operational clearance, and role scope prior to invitation dispatch.</p>
-                          </div>
+                      <div className="internal-admin-review-summary-card">
+                        <div className="internal-admin-review-summary-heading">
+                          <h3>Administrator Details</h3>
+                          <button type="button" className="internal-admin-review-edit-button" onClick={() => setAddAdminStep(1)}>Edit</button>
                         </div>
-
-                        <div className="internal-admin-review-profile-card">
-                          <div className="internal-admin-review-profile-header">
-                            <div className="internal-admin-review-profile-team">
-                              <div className="internal-admin-review-profile-avatar">DO</div>
-                              <div className="internal-admin-review-profile-meta">
-                                <strong>{`${addAdminForm.firstName} ${addAdminForm.lastName}`.trim() || 'David Okafor'}</strong>
-                                <span className="internal-admin-review-role-pill">{addAdminForm.role.toUpperCase()}</span>
-                              </div>
-                            </div>
-                            <button type="button" className="internal-admin-review-edit-button" onClick={() => setAddAdminStep(1)}>Edit Profile</button>
-                          </div>
-
-                          <div className="internal-admin-review-profile-meta-row">
-                            <span>Staff ID: {addAdminForm.firstName.slice(0, 2).toUpperCase()}-{addAdminForm.lastName.slice(0, 2).toUpperCase()}-2026-089</span>
-                          </div>
-
-                          <div className="internal-admin-review-profile-field-grid">
-                            <div className="internal-admin-review-profile-field">
-                              <span>Work Email</span>
-                              <strong>{addAdminForm.email}</strong>
-                            </div>
-                            <div className="internal-admin-review-profile-field">
-                              <span>Phone</span>
-                              <strong>+234 803 123 4567</strong>
-                            </div>
-                            <div className="internal-admin-review-profile-field">
-                              <span>Department</span>
-                              <strong>Operations &amp; Schools</strong>
-                            </div>
-                          </div>
+                        <div className="internal-admin-review-admin-identity">
+                          <div className="internal-admin-review-profile-avatar">{`${addAdminForm.firstName.charAt(0)}${addAdminForm.lastName.charAt(0)}`.toUpperCase()}</div>
+                          <div><strong>{`${addAdminForm.firstName} ${addAdminForm.lastName}`.trim()}</strong><span><FiMail size={13} /> {addAdminForm.email}</span></div>
                         </div>
+                      </div>
 
-                        <div className="internal-admin-review-permissions-card">
-                          <div className="internal-admin-review-section-header">
-                            <div className="internal-admin-review-section-title">
-                              <span className="internal-admin-review-section-icon">◌</span>
-                              <h3>Access &amp; Scope Permissions</h3>
-                            </div>
-                            <span className="internal-admin-review-module-count">{Object.values(selectedRoleMatrix).flatMap((permissions) => Object.values(permissions)).filter(Boolean).length} modules provisioned</span>
-                          </div>
-
-                          <div className="internal-admin-review-permissions-table" role="table" aria-label="Review permissions">
-                            <div className="internal-admin-review-permissions-head" role="row">
-                              <span role="columnheader">Domain</span>
-                              <span role="columnheader">Module</span>
-                              <span role="columnheader">Permitted operations</span>
-                              <span role="columnheader">Clearance state</span>
-                            </div>
-
-                            {adminPermissionMatrix.map((row) => {
-                              const rowPermissions = selectedRoleMatrix[row.key] || row.permissions;
-                              const enabledActions = Object.entries(rowPermissions)
-                                .filter(([, value]) => value)
-                                .map(([key]) => key.charAt(0).toUpperCase() + key.slice(1));
-
-                              return (
-                                <div key={`${row.key}-review`} className="internal-admin-review-permissions-row" role="row">
-                                  <span className="internal-admin-review-domain-label" role="cell">{row.module}</span>
-                                  <span role="cell">{row.module}</span>
-                                  <span role="cell" className="internal-admin-review-operations">
-                                    {enabledActions.length > 0 ? enabledActions.map((label) => (
-                                      <span key={`${row.key}-${label}`} className="internal-admin-review-operation-pill">{label}</span>
-                                    )) : <span className="internal-admin-review-operation-pill muted">No access</span>}
-                                  </span>
-                                  <span role="cell"><span className={`internal-admin-review-clearance ${enabledActions.length > 3 ? 'full' : enabledActions.length > 1 ? 'restricted' : 'audit'}`}>{enabledActions.length > 3 ? 'FULL CLEARANCE' : enabledActions.length > 1 ? 'RESTRICTED' : 'AUDIT READ'}</span></span>
-                                </div>
-                              );
-                            })}
-                          </div>
+                      <div className="internal-admin-review-summary-card">
+                        <div className="internal-admin-review-summary-heading">
+                          <h3>Role</h3>
+                          <button type="button" className="internal-admin-review-edit-button" onClick={() => setAddAdminStep(2)}>Edit</button>
                         </div>
+                        <div className="internal-admin-review-role-line"><FiBriefcase size={18} /><strong>{addAdminForm.role}</strong></div>
+                      </div>
 
-                        <div className="internal-admin-review-lifecycle-card">
-                          <div className="internal-admin-review-section-header">
-                            <div className="internal-admin-review-section-title">
-                              <span className="internal-admin-review-section-icon">✓</span>
-                              <h3>Invitation Audit &amp; Lifecycle</h3>
-                            </div>
-                          </div>
-
-                          <div className="internal-admin-review-lifecycle-grid">
-                            <div className="internal-admin-review-lifecycle-item">
-                              <div className="internal-admin-review-lifecycle-label">Inviting authority</div>
-                              <div className="internal-admin-review-lifecycle-person">
-                                <span className="internal-admin-review-lifecycle-avatar">C</span>
-                                <div>
-                                  <strong>Christopher Osazuwa</strong>
-                                  <small>Super Admin (Primary Workspace)</small>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="internal-admin-review-lifecycle-item">
-                              <div className="internal-admin-review-lifecycle-label">Dispatch date &amp; TTL</div>
-                              <div className="internal-admin-review-lifecycle-date">
-                                <strong>September 7, 2026</strong>
-                                <small>Link expires in exactly 72 hours</small>
-                              </div>
-                            </div>
-                          </div>
+                      <div className="internal-admin-review-summary-card">
+                        <div className="internal-admin-review-summary-heading">
+                          <h3>Access Permissions</h3>
+                          <button type="button" className="internal-admin-review-edit-button" onClick={() => setAddAdminStep(2)}>Edit</button>
                         </div>
+                        <div className="internal-admin-review-module-list">
+                          {adminPermissionMatrix.map((module) => {
+                            const selectedActions = adminPermissionActions.filter((action) => selectedRoleMatrix[module.key]?.[action]);
+                            if (!selectedActions.length) return null;
+                            return <div className="internal-admin-review-module-row" key={`${module.key}-summary`}><strong>{module.module} ({selectedActions.length} of {adminPermissionActions.length})</strong><span>{selectedActions.map((action) => action.charAt(0).toUpperCase() + action.slice(1)).join(', ')}</span></div>;
+                          })}
+                          {!selectedAdminPermissionCount && <p className="internal-admin-review-no-permissions">No module actions are selected.</p>}
+                        </div>
+                      </div>
+
+                      <div className="internal-admin-review-invitation-note">
+                        <FiShield size={17} />
+                        <p><strong>Invitation process</strong> The administrator will receive an email with a secure link to activate their account and create a password. The link expires after 72 hours.</p>
                       </div>
                     </>
                   )}
 
                   <div className="internal-admin-add-admin-footer-actions">
-                    <button type="button" className="internal-admin-add-admin-cancel" onClick={() => { resetAddAdminFlow(); setActiveTab('admin-management'); }}>
-                      <FiArrowLeft size={16} /> Cancel
+                    <button type="button" className="internal-admin-add-admin-cancel" onClick={() => {
+                      if (addAdminStep > 1) setAddAdminStep((step) => step - 1);
+                      else { resetAddAdminFlow(); setActiveTab('admin-management'); }
+                    }}>
+                      <FiArrowLeft size={16} /> {addAdminStep > 1 ? 'Back' : 'Cancel'}
                     </button>
 
-                    <button
-                      type="button"
-                      className="internal-admin-add-admin-continue"
-                      disabled={addAdminStep === 1 && !isStepOneValid}
-                      onClick={() => {
-                        if (addAdminStep === 1 && !isStepOneValid) return;
-                        if (addAdminStep < 3) {
-                          setAddAdminStep((step) => step + 1);
-                          return;
-                        }
-
-                        setShowInviteModal(true);
-                      }}
-                    >
-                      {addAdminStep === 3 ? 'Send Invite' : 'Continue'} <FiChevronRight size={18} />
-                    </button>
+                    <div className="internal-admin-add-admin-footer-right">
+                      <button type="button" className="internal-admin-add-admin-secondary" onClick={() => { resetAddAdminFlow(); setActiveTab('admin-management'); }}>Cancel</button>
+                      <button
+                        type="button"
+                        className="internal-admin-add-admin-continue"
+                        disabled={(addAdminStep === 1 && !isStepOneValid) || (addAdminStep === 2 && !addAdminForm.role.trim()) || isSendingAdminInvite}
+                        onClick={() => {
+                          if (addAdminStep === 1 && !isStepOneValid) return;
+                          if (addAdminStep < 3) {
+                            setAddAdminStep((step) => step + 1);
+                            return;
+                          }
+                          sendAdminInvitation();
+                        }}
+                      >
+                        {isSendingAdminInvite ? 'Sending…' : addAdminStep === 3 ? <><FiMail size={15} /> Send Invitation</> : <>Continue to {addAdminStep === 1 ? 'Role & Permissions' : 'Review'} <FiChevronRight size={18} /></>}
+                      </button>
+                    </div>
                   </div>
 
-                  {showInviteModal && (
-                    <div className="internal-admin-invite-confirm-backdrop" onClick={() => setShowInviteModal(false)}>
-                      <div className="internal-admin-invite-confirm-modal" onClick={(event) => event.stopPropagation()}>
-                        <div className="internal-admin-invite-confirm-header">
-                          <span className="internal-admin-invite-confirm-icon"><FiMail size={20} /></span>
-                          <h3>Send Admin Invitation?</h3>
-                        </div>
+                  {actionError && <div className="internal-admin-add-admin-error" role="alert">{actionError}</div>}
 
-                        <div className="internal-admin-invite-confirm-user">
-                          <div className="internal-admin-invite-confirm-avatar">
-                            {`${addAdminForm.firstName} ${addAdminForm.lastName}`.trim().split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'DO'}
-                          </div>
-                          <div className="internal-admin-invite-confirm-user-copy">
-                            <strong>{`${addAdminForm.firstName} ${addAdminForm.lastName}`.trim() || 'David Okafor'}</strong>
-                            <span>{addAdminForm.email}</span>
-                          </div>
-                          <span className="internal-admin-invite-confirm-role-badge">{addAdminForm.role}</span>
+                  {adminInviteSuccess && (
+                    <div className="internal-admin-admin-success-backdrop" onClick={() => setAdminInviteSuccess(null)}>
+                      <div className="internal-admin-admin-success-modal" role="dialog" aria-modal="true" aria-labelledby="internal-admin-admin-success-title" onClick={(event) => event.stopPropagation()}>
+                        <button type="button" className="internal-admin-admin-success-close" aria-label="Close invitation confirmation" onClick={() => setAdminInviteSuccess(null)}><FiX size={20} /></button>
+                        <span className="internal-admin-admin-success-icon"><FiMail size={25} /><FiCheck size={13} /></span>
+                        <h2 id="internal-admin-admin-success-title">Invitation Sent Successfully</h2>
+                        <p className="internal-admin-admin-success-copy">An invitation has been sent to <strong>{adminInviteSuccess.name}</strong> at {adminInviteSuccess.email} to activate their Staffroom administrator account.</p>
+                        <div className="internal-admin-admin-success-summary">
+                          <div><span>Administrator</span><strong>{adminInviteSuccess.name}</strong></div>
+                          <div><span>Assigned role</span><strong>{adminInviteSuccess.role}</strong></div>
+                          <div><span>Status</span><strong className="internal-admin-admin-pending-badge">Pending Invitation</strong></div>
                         </div>
-
-                        <p className="internal-admin-invite-confirm-message">
-                          {`${`${addAdminForm.firstName} ${addAdminForm.lastName}`.trim() || 'David Okafor'} will receive an invitation link at ${addAdminForm.email} to set up their password and verify their identity. Once verified, their account will be placed in the Pending Approval queue.`}
-                        </p>
-
-                        <div className="internal-admin-invite-confirm-note">
-                          <span className="internal-admin-invite-confirm-note-icon">i</span>
-                          <span>Link expires automatically in 72 hours if unclaimed.</span>
-                        </div>
-
-                        <div className="internal-admin-invite-confirm-actions">
-                          <button type="button" className="internal-admin-invite-cancel" onClick={() => setShowInviteModal(false)}>Cancel</button>
-                          <button
-                            type="button"
-                            className="internal-admin-invite-submit"
-                            onClick={sendAdminInvitation}
-                          >
-                            <FiMail size={15} /> Send Invitation
-                          </button>
-                        </div>
+                        <p className="internal-admin-admin-success-footnote">They can access the administrator workspace after accepting the invitation and creating a password.</p>
+                        <button type="button" className="internal-admin-admin-success-primary" onClick={() => { resetAddAdminFlow(); setActiveTab('admin-management'); }}>Back to Admin Management</button>
+                        <button type="button" className="internal-admin-admin-success-another" onClick={resetAddAdminFlow}>Add Another Admin</button>
                       </div>
                     </div>
                   )}
@@ -3720,6 +3655,334 @@ export default function InternalAdminDashboard() {
           box-shadow: none;
         }
 
+        .internal-admin-add-admin-flow {
+          gap: 14px;
+          padding-top: 4px;
+          color: #202522;
+        }
+
+        .internal-admin-add-admin-breadcrumb {
+          color: #68706c;
+          font-size: 12px;
+        }
+
+        .internal-admin-add-admin-header-row { align-items: flex-end; }
+        .internal-admin-add-admin-header-row h1 { font-size: 28px; }
+
+        .internal-admin-add-admin-status-pill {
+          padding: 6px 10px;
+          border: 1px solid #ccebd5;
+          border-radius: 7px;
+          background: #f0faf3;
+          color: #188747;
+          letter-spacing: 0.03em;
+        }
+
+        .internal-admin-add-admin-status-dot { background: #19a251; }
+        .internal-admin-add-admin-subtitle { margin-top: -6px; color: #5d6661; font-size: 13px; }
+
+        .internal-admin-add-admin-steps {
+          align-items: center;
+          min-height: 76px;
+          padding: 10px 14px;
+          border-radius: 12px;
+          box-shadow: 0 1px 3px rgba(19, 31, 25, 0.04);
+        }
+
+        .internal-admin-add-admin-step {
+          min-height: 50px;
+          border-radius: 9px;
+          padding: 9px 12px;
+          z-index: 1;
+        }
+
+        .internal-admin-add-admin-step.is-active { background: #f0fbf2; }
+        .internal-admin-add-admin-step.is-done { color: #278348; }
+        .internal-admin-add-admin-step.is-done .internal-admin-add-admin-step-number { background: #13863d; }
+        .internal-admin-add-admin-step-number { width: 30px; height: 30px; background: #f0f2f1; }
+        .internal-admin-add-admin-step-copy strong { font-size: 13px; }
+        .internal-admin-add-admin-step-copy small { font-size: 11px; }
+        .internal-admin-add-admin-step-line { right: -4px; width: calc(100% - 2px); z-index: -1; }
+
+        .internal-admin-add-admin-card {
+          gap: 10px;
+          padding: 24px;
+          border-radius: 12px;
+          box-shadow: 0 1px 3px rgba(19, 31, 25, 0.04);
+        }
+
+        .internal-admin-add-admin-card-label { color: #69736e; font-size: 10px; letter-spacing: 0.08em; }
+        .internal-admin-add-admin-card h2 { color: #202522; font-size: 20px; }
+
+        .internal-admin-add-admin-card-description {
+          margin: -4px 0 8px;
+          color: #5d6661;
+          font-size: 13px;
+          line-height: 1.5;
+        }
+
+        .internal-admin-add-admin-field-group {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 18px 20px;
+          max-width: none;
+          padding: 4px 0 12px;
+        }
+
+        .internal-admin-add-admin-field { gap: 8px; color: #3b4540; font-size: 12px; }
+        .internal-admin-add-admin-field > span b { color: #d34e46; }
+        .internal-admin-add-admin-field-group .internal-admin-add-admin-field:last-child { grid-column: 1 / -1; }
+
+        .internal-admin-add-admin-input-shell,
+        .internal-admin-role-name-field select {
+          min-height: 44px;
+          border: 1px solid #e0e5e2;
+          border-radius: 8px;
+          background: #ffffff;
+          padding: 0 13px;
+        }
+
+        .internal-admin-add-admin-input-shell.has-value { border-color: #d4ddd7; background: #ffffff; }
+        .internal-admin-add-admin-input-shell input { color: #202522; font-size: 13px; }
+        .internal-admin-add-admin-input-shell input::placeholder { color: #89918d; }
+        .internal-admin-add-admin-input-shell .internal-admin-add-admin-input-icon { left: 13px; }
+        .internal-admin-add-admin-input-shell .internal-admin-add-admin-input-icon + input { padding-left: 24px; }
+
+        .internal-admin-role-name-field {
+          width: 100%;
+          max-width: none;
+          margin: 8px 0 12px;
+        }
+
+        .internal-admin-role-name-field select {
+          width: 100%;
+          color: #29332e;
+          font: inherit;
+          font-size: 13px;
+          outline: none;
+        }
+
+        .internal-admin-role-name-field select:focus,
+        .internal-admin-add-admin-input-shell:focus-within {
+          border-color: #68b682;
+          box-shadow: 0 0 0 3px rgba(24, 135, 71, 0.08);
+        }
+
+        .internal-admin-role-name-field > small { color: #77817b; font-size: 11px; font-weight: 400; }
+
+        .internal-admin-module-permissions-heading {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 14px;
+          margin-top: 2px;
+        }
+
+        .internal-admin-module-permissions-heading h3 { margin: 0; color: #252c28; font-size: 14px; }
+        .internal-admin-module-permissions-heading p { margin: 4px 0 0; color: #69736e; font-size: 11px; }
+
+        .internal-admin-permission-select-all {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          color: #505b55;
+          font-size: 11px;
+          white-space: nowrap;
+          cursor: pointer;
+        }
+
+        .internal-admin-permission-select-all input,
+        .internal-admin-module-permission-select input,
+        .internal-admin-module-permission-action input {
+          width: 16px;
+          height: 16px;
+          margin: 0;
+          accent-color: #15843c;
+          cursor: pointer;
+        }
+
+        .internal-admin-module-permission-list { display: flex; flex-direction: column; gap: 10px; }
+
+        .internal-admin-module-permission-card {
+          overflow: hidden;
+          border: 1px solid #e2e6e3;
+          border-radius: 10px;
+          background: #ffffff;
+        }
+
+        .internal-admin-module-permission-card.has-permissions { border-color: #9de4b2; background: #f6fff6; }
+
+        .internal-admin-module-permission-header {
+          display: grid;
+          grid-template-columns: 20px 30px minmax(160px, 1fr) auto 24px;
+          align-items: center;
+          gap: 12px;
+          min-height: 62px;
+          padding: 10px 14px;
+        }
+
+        .internal-admin-module-permission-select { display: grid; place-items: center; cursor: pointer; }
+        .internal-admin-module-permission-icon { display: grid; place-items: center; color: #15843c; }
+        .internal-admin-module-permission-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+        .internal-admin-module-permission-title strong { color: #29332e; font-size: 13px; }
+        .internal-admin-module-permission-title small { color: #727c76; font-size: 10px; }
+        .internal-admin-module-permission-count { color: #66716b; font-size: 11px; white-space: nowrap; }
+
+        .internal-admin-module-permission-toggle {
+          display: grid;
+          place-items: center;
+          width: 26px;
+          height: 26px;
+          border: 0;
+          border-radius: 6px;
+          background: transparent;
+          color: #65726b;
+          cursor: pointer;
+        }
+
+        .internal-admin-module-permission-toggle svg { transition: transform 160ms ease; }
+        .internal-admin-module-permission-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+        .internal-admin-module-permission-actions {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px 20px;
+          padding: 14px 16px 16px 46px;
+          border-top: 1px solid rgba(69, 135, 84, 0.12);
+        }
+
+        .internal-admin-module-permission-action { display: flex; align-items: flex-start; gap: 10px; min-width: 0; cursor: pointer; }
+        .internal-admin-module-permission-action input { flex: 0 0 auto; margin-top: 2px; }
+        .internal-admin-module-permission-action span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+        .internal-admin-module-permission-action strong { color: #303a34; font-size: 11px; font-weight: 700; }
+        .internal-admin-module-permission-action small { color: #69756e; font-size: 10px; line-height: 1.4; }
+
+        .internal-admin-review-summary-card {
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+          padding: 15px 16px;
+          border: 1px solid #e3e7e4;
+          border-radius: 10px;
+          background: #ffffff;
+        }
+
+        .internal-admin-review-summary-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .internal-admin-review-summary-heading h3 { margin: 0; color: #3d4741; font-size: 13px; }
+        .internal-admin-review-edit-button { min-height: 30px; padding: 0 10px; background: #ffffff; }
+
+        .internal-admin-review-admin-identity { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; background: #f7f8f7; }
+        .internal-admin-review-admin-identity > div:last-child { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+        .internal-admin-review-admin-identity strong { color: #303833; font-size: 13px; }
+        .internal-admin-review-admin-identity span { display: inline-flex; align-items: center; gap: 6px; color: #68736d; font-size: 11px; }
+        .internal-admin-review-role-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #f7f8f7; color: #16823d; }
+        .internal-admin-review-role-line strong { color: #35413a; font-size: 13px; }
+
+        .internal-admin-review-module-list { overflow: hidden; border-radius: 8px; background: #f7f8f7; }
+        .internal-admin-review-module-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-bottom: 1px solid #e8ebe9; }
+        .internal-admin-review-module-row:last-child { border-bottom: 0; }
+        .internal-admin-review-module-row strong { color: #39433e; font-size: 12px; }
+        .internal-admin-review-module-row span { color: #6a746e; font-size: 10px; }
+        .internal-admin-review-no-permissions { margin: 0; padding: 12px; color: #6a746e; font-size: 12px; }
+
+        .internal-admin-review-invitation-note {
+          display: flex;
+          align-items: flex-start;
+          gap: 10px;
+          padding: 12px 14px;
+          border-radius: 8px;
+          background: #f0f2f1;
+          color: #52605a;
+        }
+
+        .internal-admin-review-invitation-note svg { flex: 0 0 auto; margin-top: 2px; }
+        .internal-admin-review-invitation-note p { margin: 0; font-size: 11px; line-height: 1.5; }
+        .internal-admin-review-invitation-note strong { color: #37423c; }
+
+        .internal-admin-add-admin-footer-actions { align-items: center; padding-top: 14px; border-top: 1px solid #e7ebe8; }
+        .internal-admin-add-admin-cancel { color: #4d5852; font-size: 13px; font-weight: 600; }
+        .internal-admin-add-admin-footer-right { display: flex; align-items: center; gap: 10px; }
+
+        .internal-admin-add-admin-secondary {
+          min-height: 40px;
+          padding: 0 16px;
+          border: 1px solid #e0e5e2;
+          border-radius: 8px;
+          background: #ffffff;
+          color: #4d5852;
+          font-size: 12px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        .internal-admin-add-admin-continue {
+          min-height: 40px;
+          border-radius: 8px;
+          background: #20d64e;
+          color: #102319;
+          font-size: 12px;
+          font-weight: 700;
+          box-shadow: none;
+        }
+
+        .internal-admin-add-admin-error { padding: 10px 12px; border: 1px solid #f1c8c4; border-radius: 8px; background: #fff5f4; color: #9e3d34; font-size: 12px; }
+
+        .internal-admin-admin-success-backdrop {
+          position: fixed;
+          inset: 0;
+          z-index: 80;
+          display: grid;
+          place-items: center;
+          padding: 20px;
+          background: rgba(24, 30, 27, 0.43);
+          backdrop-filter: blur(7px);
+          -webkit-backdrop-filter: blur(7px);
+        }
+
+        .internal-admin-admin-success-modal {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          width: min(480px, 100%);
+          max-height: calc(100vh - 40px);
+          overflow: auto;
+          padding: 32px 30px 26px;
+          border: 1px solid #eef0ee;
+          border-radius: 16px;
+          background: #ffffff;
+          box-shadow: 0 24px 65px rgba(15, 23, 18, 0.2);
+          text-align: center;
+        }
+
+        .internal-admin-admin-success-close { position: absolute; top: 15px; right: 15px; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 7px; background: transparent; color: #5c655f; cursor: pointer; }
+
+        .internal-admin-admin-success-icon {
+          position: relative;
+          display: grid;
+          place-items: center;
+          width: 58px;
+          height: 58px;
+          margin-bottom: 16px;
+          border-radius: 50%;
+          background: #effbef;
+          color: #16843d;
+        }
+
+        .internal-admin-admin-success-icon > svg:last-child { position: absolute; right: 5px; bottom: 8px; display: grid; place-items: center; padding: 2px; border-radius: 50%; background: #16843d; color: #ffffff; }
+        .internal-admin-admin-success-modal h2 { margin: 0; color: #303632; font-size: 21px; letter-spacing: -0.02em; }
+        .internal-admin-admin-success-copy { max-width: 380px; margin: 10px 0 18px; color: #606a64; font-size: 12px; line-height: 1.6; }
+        .internal-admin-admin-success-copy strong { color: #29332d; }
+
+        .internal-admin-admin-success-summary { width: 100%; overflow: hidden; border: 1px solid #e4e8e5; border-radius: 9px; text-align: left; }
+        .internal-admin-admin-success-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 8px 12px; border-bottom: 1px solid #e8ebe9; color: #606a64; font-size: 11px; }
+        .internal-admin-admin-success-summary > div:last-child { border-bottom: 0; }
+        .internal-admin-admin-success-summary strong { color: #414a44; font-size: 11px; text-align: right; }
+        .internal-admin-admin-pending-badge { padding: 5px 8px; border-radius: 6px; background: #fff3c3; color: #9a5b00 !important; }
+        .internal-admin-admin-success-footnote { max-width: 370px; margin: 16px 0 18px; color: #68726c; font-size: 10px; line-height: 1.6; }
+        .internal-admin-admin-success-primary { width: 100%; min-height: 42px; border: 0; border-radius: 8px; background: #20d64e; color: #13251a; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .internal-admin-admin-success-another { min-height: 38px; margin-top: 5px; border: 0; background: transparent; color: #14823b; font-size: 12px; font-weight: 700; cursor: pointer; }
+
         .internal-admin-admin-management-view {
           display: flex;
           flex-direction: column;
@@ -5811,6 +6074,25 @@ export default function InternalAdminDashboard() {
           .internal-admin-status-pill {
             width: fit-content;
           }
+
+          .internal-admin-add-admin-header-row { align-items: flex-start; flex-direction: column; }
+          .internal-admin-add-admin-steps { grid-template-columns: 1fr; padding: 10px; }
+          .internal-admin-add-admin-step { min-height: 48px; }
+          .internal-admin-add-admin-step-line { display: none; }
+          .internal-admin-add-admin-card { padding: 18px 16px; }
+          .internal-admin-add-admin-field-group { grid-template-columns: 1fr; }
+          .internal-admin-add-admin-field-group .internal-admin-add-admin-field:last-child { grid-column: auto; }
+          .internal-admin-module-permissions-heading { align-items: flex-start; flex-direction: column; }
+          .internal-admin-module-permission-header { grid-template-columns: 20px 26px minmax(0, 1fr) 24px; gap: 8px; padding: 10px; }
+          .internal-admin-module-permission-count { grid-column: 3; grid-row: 2; }
+          .internal-admin-module-permission-toggle { grid-column: 4; grid-row: 1 / span 2; }
+          .internal-admin-module-permission-title small { line-height: 1.35; }
+          .internal-admin-module-permission-actions { grid-template-columns: 1fr; padding: 12px; }
+          .internal-admin-add-admin-footer-actions { align-items: flex-start; flex-wrap: wrap; }
+          .internal-admin-add-admin-footer-right { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
+          .internal-admin-add-admin-secondary,
+          .internal-admin-add-admin-continue { flex: 1; }
+          .internal-admin-admin-success-modal { padding: 30px 18px 20px; }
         }
       `}</style>
     </div>
