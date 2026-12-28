@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import authHero from '../assets/auth-hero.webp';
 import BrandLogo from '../components/BrandLogo';
 import { useAuth } from '../context/authContext.js';
@@ -15,8 +15,9 @@ const passwordRules = [
 
 export default function SignUp() {
   const navigate = useNavigate();
+  const signupLocation = useLocation();
   const { register } = useAuth();
-  const [role, setRole] = useState('teacher');
+  const [role, setRole] = useState(() => signupLocation.state?.schoolClaim ? 'school' : 'teacher');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
@@ -29,7 +30,7 @@ export default function SignUp() {
     phone: '',
     password: '',
     confirmPassword: '',
-    schoolName: '',
+    schoolName: signupLocation.state?.schoolClaim ? (signupLocation.state.schoolName || '') : '',
   });
 
   const handlePhoneChange = (event) => {

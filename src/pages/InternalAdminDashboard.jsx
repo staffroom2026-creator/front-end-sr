@@ -5,6 +5,9 @@ import { apiErrorMessage } from '../services/api';
 import { internalAdminService } from '../services/internalAdminService';
 import InternalAdminSettings from './InternalAdminSettings';
 import SchoolMembershipPanel from '../components/SchoolMembershipPanel';
+import ManagedRecruitmentPanel from '../components/ManagedRecruitmentPanel';
+import InternalRoleManager from '../components/InternalRoleManager';
+import { managedRecruitment } from '../services/managedRecruitmentService';
 import {
   FiBell,
   FiBriefcase,
@@ -39,9 +42,11 @@ import {
 const navItems = [
   ['overview', 'Dashboard', FiGrid],
   ['jobs', 'Jobs', FiBriefcase],
+  ['managed-recruitment', 'Managed Opportunities', FiBriefcase],
   ['verification', 'Schools', FiShield],
   ['teachers', 'Teachers', FiUsers],
   ['admin-management', 'Admin Management', FiUserCheck],
+  ['role-management','Roles & Permissions',FiShield],
   ['reports', 'Reports', FiClipboard],
   ['notifications', 'Notifications', FiBell],
   ['settings', 'Settings', FiSettings],
@@ -74,7 +79,7 @@ const permissionModuleIcons = {
   settings: FiSettings,
 };
 
-const adminRoleOptions = ['Super Admin', 'Operations Admin', 'Verification Admin', 'Support Admin'];
+const tabScope = { overview:'users',jobs:'jobs','job-review':'jobs',verification:'schools','school-profile':'schools',teachers:'users','teacher-profile':'users','admin-management':'admins','add-admin':'admins','role-management':'admins',reports:'reports',notifications:'users',settings:'settings','audit-log':'reports','managed-recruitment':'schools' };
 const adminPermissionActions = ['view', 'create', 'edit', 'approve', 'delete'];
 
 const adminPermissionMatrix = [
@@ -85,6 +90,7 @@ const adminPermissionMatrix = [
   { key: 'verification', module: 'Verification Requests', description: 'TRCN licensing and background screening checks', permissions: { view: true, create: false, edit: false, approve: true, delete: false } },
   { key: 'reports', module: 'Reports & Moderation', description: 'Aggregated platform statistics and flagged content mediation', permissions: { view: true, create: false, edit: true, approve: true, delete: false } },
   { key: 'admins', module: 'Internal Admins', description: 'Internal staff profiles and role assignments', permissions: { view: true, create: false, edit: false, approve: false, delete: false } },
+  { key: 'guest_access', module: 'Guest Access', description: 'Issue or revoke secure school recruitment sessions', permissions: { view: false, create: false, edit: false, approve: false, delete: false } },
   { key: 'settings', module: 'Platform Settings', description: 'System flags, payment workflows, API configurations', permissions: { view: true, create: false, edit: true, approve: false, delete: false } },
 ];
 
@@ -353,6 +359,35 @@ function TeacherProfileView({ teacher, applications = [], onBack, onStatusChange
 export default function InternalAdminDashboard() {
   const { user, logout } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
+  const [access,setAccess] = useState(null);
+  const [accessError,setAccessError] = useState('');
+  const [roles,setRoles] = useState([]);
+  const [createSchoolFirst,setCreateSchoolFirst] = useState(false);
+  const can = useCallback((module,action='view') => !!access?.permissions?.[module]?.[action], [access]);
+  const canTab = useCallback(key => !!access && (['overview','admin-management','add-admin','role-management'].includes(key) ? !!access.is_super_admin : can(tabScope[key])), [access,can]);
+  const roleMatrix = (name) => roles.find(role=>role.role_name===name)?.permissions || {};
+  const allowedRoleNames=roles.filter(role=>role.role_name!=='Super Admin').map(role=>role.role_name);
+  useEffect(()=>{
+    let live=true;
+    const refresh=async()=>{try{
+      const res=await managedRecruitment.me();
+      const next=res?.data?.data??res?.data??{};
+      if(!next.permissions||!next.admin_role)throw Error('Invalid permissions response');
+      if(live){setAccess(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);setAccessError('');}
+    }catch(e){if(live){setAccess(null);setAccessError(apiErrorMessage(e,'Could not verify administrator access.'));}}};
+    refresh(); const timer=setInterval(refresh,30000);window.addEventListener('focus',refresh);
+    return()=>{live=false;clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[]);
+  useEffect(()=>{
+    if(!access)return;
+    if(!canTab(activeTab))setActiveTab(navItems.find(([key])=>canTab(key))?.[0]||'no-access');
+  },[access,activeTab,canTab]);
+  useEffect(()=>{
+    if(!access?.is_super_admin)return;
+    let live=true;managedRecruitment.roles().then(res=>{if(live)setRoles((res?.data?.data??res?.data??{}).roles||[]);}).catch(e=>{if(live)setAccessError(apiErrorMessage(e,'Could not load admin roles.'));});
+    return()=>{live=false;};
+  },[access?.is_super_admin]);
+  const visibleNav = navItems.filter(([key])=>canTab(key));
   const [activeJobFilter, setActiveJobFilter] = useState('All');
   const [activeJobPage, setActiveJobPage] = useState(1);
   const [selectedJob, setSelectedJob] = useState(null);
@@ -472,16 +507,18 @@ export default function InternalAdminDashboard() {
   });
 
   const loadDashboardData = useCallback(async () => {
+    if (!access) return;
     setIsLoading(true);
     setLoadError('');
+    const skip = () => Promise.resolve({data:{data:{}}});
     try {
       const [overviewResponse, jobsResponse, schoolsResponse, teachersResponse, adminsResponse, invitationsResponse] = await Promise.all([
-        internalAdminService.getOverview(),
-        internalAdminService.getJobs({ status: activeJobFilter === 'All' ? undefined : activeJobFilter.toLowerCase().replace(/ /g, '_'), page: activeJobPage, per_page: JOBS_PER_PAGE }),
-        internalAdminService.getSchools({ status: activeSchoolFilter === 'All Schools' ? undefined : activeSchoolFilter.toLowerCase().replace(/ /g, '_'), page: activeSchoolPage, per_page: SCHOOLS_PER_PAGE }),
-        internalAdminService.getTeachers({ status: activeTeacherFilter === 'All Teachers' ? undefined : activeTeacherFilter.toLowerCase().replace(/ /g, '_'), search: teacherSearch || undefined, page: activeTeacherPage, per_page: TEACHERS_PER_PAGE }),
-        internalAdminService.getAdmins({ search: adminSearch || undefined, role: adminRoleFilter === 'All Roles' ? undefined : adminRoleFilter, status: adminStatusFilter === 'All Statuses' ? undefined : adminStatusFilter, page: adminPage, per_page: 10 }),
-        internalAdminService.getInvitations({ page: adminPage, per_page: 10 }),
+        access.is_super_admin ? internalAdminService.getOverview() : skip(),
+        can('jobs') ? internalAdminService.getJobs({ status: activeJobFilter === 'All' ? undefined : activeJobFilter.toLowerCase().replace(/ /g, '_'), page: activeJobPage, per_page: JOBS_PER_PAGE }) : skip(),
+        can('schools') ? internalAdminService.getSchools({ status: activeSchoolFilter === 'All Schools' ? undefined : activeSchoolFilter.toLowerCase().replace(/ /g, '_'), page: activeSchoolPage, per_page: SCHOOLS_PER_PAGE }) : skip(),
+        can('users') ? internalAdminService.getTeachers({ status: activeTeacherFilter === 'All Teachers' ? undefined : activeTeacherFilter.toLowerCase().replace(/ /g, '_'), search: teacherSearch || undefined, page: activeTeacherPage, per_page: TEACHERS_PER_PAGE }) : skip(),
+        access.is_super_admin ? internalAdminService.getAdmins({ search: adminSearch || undefined, role: adminRoleFilter === 'All Roles' ? undefined : adminRoleFilter, status: adminStatusFilter === 'All Statuses' ? undefined : adminStatusFilter, page: adminPage, per_page: 10 }) : skip(),
+        access.is_super_admin ? internalAdminService.getInvitations({ page: adminPage, per_page: 10 }) : skip(),
       ]);
       const overviewPayload = unwrap(overviewResponse);
       const jobsPayload = unwrap(jobsResponse);
@@ -503,19 +540,21 @@ export default function InternalAdminDashboard() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeJobFilter, activeJobPage, activeSchoolFilter, activeSchoolPage, activeTeacherFilter, activeTeacherPage, teacherSearch, adminSearch, adminRoleFilter, adminStatusFilter, adminPage, normalizeJob, normalizeSchool, normalizeTeacher, normalizeAdmin]);
+  }, [access, can, activeJobFilter, activeJobPage, activeSchoolFilter, activeSchoolPage, activeTeacherFilter, activeTeacherPage, teacherSearch, adminSearch, adminRoleFilter, adminStatusFilter, adminPage, normalizeJob, normalizeSchool, normalizeTeacher, normalizeAdmin]);
 
   useEffect(() => {
     loadDashboardData();
   }, [loadDashboardData]);
 
   useEffect(() => {
+    if(!access)return;
+    const skip=()=>Promise.resolve({data:{data:{}}});
     const loadSecondaryData = async () => {
       try {
         const [reportsResponse, notificationsResponse, settingsResponse] = await Promise.all([
-          internalAdminService.getReports({ page: 1, per_page: 20 }),
-          internalAdminService.getNotifications({ page: 1, per_page: 20 }),
-          internalAdminService.getSettings(),
+          can('reports') ? internalAdminService.getReports({ page: 1, per_page: 20 }) : skip(),
+          can('users') ? internalAdminService.getNotifications({ page: 1, per_page: 20 }) : skip(),
+          can('settings') ? internalAdminService.getSettings() : skip(),
         ]);
         setReports(collection(unwrap(reportsResponse), ['reports', 'items']));
         setNotifications(collection(unwrap(notificationsResponse), ['notifications', 'items']));
@@ -525,9 +564,10 @@ export default function InternalAdminDashboard() {
       }
     };
     loadSecondaryData();
-  }, []);
+  }, [access,can]);
 
   useEffect(() => {
+    if(!can('reports')){setAuditLog([]);setAuditLoading(false);return;}
     let isCurrentRequest = true;
     const loadAuditLog = async () => {
       setAuditLoading(true);
@@ -547,7 +587,7 @@ export default function InternalAdminDashboard() {
     };
     loadAuditLog();
     return () => { isCurrentRequest = false; };
-  }, [auditPage, auditRefreshKey]);
+  }, [auditPage, auditRefreshKey,can]);
 
   const runAction = async (action, successMessage) => {
     setActionError('');
@@ -596,13 +636,15 @@ export default function InternalAdminDashboard() {
     setActionError('');
     setIsSendingAdminInvite(true);
     try {
-      await internalAdminService.createInvitation({
+      const response = await internalAdminService.createInvitation({
         first_name: addAdminForm.firstName.trim(),
         last_name: addAdminForm.lastName.trim(),
         email: addAdminForm.email.trim(),
         admin_role: addAdminForm.role,
         permissions: addAdminForm.permissions?.matrix || {},
       });
+      const delivery=(response?.data?.data??response?.data??{}).delivery;
+      if(delivery!=='sent'){setActionError('Invitation created, but email delivery failed. Use Pending Invitations to resend.');void loadDashboardData();return;}
       setAdminInviteSuccess({
         name: `${addAdminForm.firstName} ${addAdminForm.lastName}`.trim(),
         email: addAdminForm.email.trim(),
@@ -616,7 +658,7 @@ export default function InternalAdminDashboard() {
     }
   };
 
-  const activeTabLabel = navItems.find(([key]) => key === activeTab)?.[1] || 'Dashboard';
+  const activeTabLabel = visibleNav.find(([key]) => key === activeTab)?.[1] || 'Dashboard';
   const visibleJobs = jobs;
   const filteredJobs = jobs;
   const totalJobPages = Number(pagination.jobs.last_page || 1);
@@ -673,7 +715,7 @@ export default function InternalAdminDashboard() {
       role: 'Operations Admin',
       permissions: {
         ...adminRoleDefaults['Operations Admin'],
-        matrix: buildPermissionMatrixForRole('Operations Admin'),
+        matrix: roleMatrix('Operations Admin'),
       },
     });
   };
@@ -685,11 +727,11 @@ export default function InternalAdminDashboard() {
       permissions: {
         ...(current.permissions || {}),
         matrix: {
-          ...buildPermissionMatrixForRole(current.role),
+          ...roleMatrix(current.role),
           ...(current.permissions?.matrix || {}),
           [moduleKey]: {
             ...(current.permissions?.matrix?.[moduleKey] || module.permissions),
-            [permissionKey]: enabled,
+            [permissionKey]: enabled && !!roleMatrix(current.role)[moduleKey]?.[permissionKey],
           },
         },
       },
@@ -703,9 +745,9 @@ export default function InternalAdminDashboard() {
       permissions: {
         ...(current.permissions || {}),
         matrix: {
-          ...buildPermissionMatrixForRole(current.role),
+          ...roleMatrix(current.role),
           ...(current.permissions?.matrix || {}),
-          [moduleKey]: Object.fromEntries(adminPermissionActions.map((action) => [action, enabled])),
+          [moduleKey]: Object.fromEntries(adminPermissionActions.map((action) => [action, enabled && !!roleMatrix(current.role)[moduleKey]?.[action]])),
         },
       },
     }));
@@ -717,14 +759,14 @@ export default function InternalAdminDashboard() {
         ...(current.permissions || {}),
         matrix: Object.fromEntries(adminPermissionMatrix.map((module) => [
           module.key,
-          Object.fromEntries(adminPermissionActions.map((action) => [action, enabled])),
+          Object.fromEntries(adminPermissionActions.map((action) => [action, enabled && !!roleMatrix(current.role)[module.key]?.[action]])),
         ])),
       },
     }));
   };
   const selectedRoleMatrix = addAdminForm.permissions?.matrix || buildPermissionMatrixForRole(addAdminForm.role);
   const selectedAdminPermissionCount = Object.values(selectedRoleMatrix).flatMap((permissions) => Object.values(permissions)).filter(Boolean).length;
-  const totalAdminPermissionCount = adminPermissionMatrix.length * adminPermissionActions.length;
+  const totalAdminPermissionCount = Object.values(roleMatrix(addAdminForm.role)).flatMap(Object.values).filter(Boolean).length;
   const adminTotalPages = Number(pagination.admins.last_page || 1);
   const auditTotalPages = Math.max(1, Number(auditPagination.last_page || 1));
   const auditTotal = Number(auditPagination.total ?? auditLog.length);
@@ -851,7 +893,7 @@ export default function InternalAdminDashboard() {
             </div>
 
             <nav className="internal-admin-nav">
-              {navItems.map(([key, label, Icon]) => (
+              {visibleNav.map(([key, label, Icon]) => (
                 <button
                   key={key}
                   type="button"
@@ -883,7 +925,7 @@ export default function InternalAdminDashboard() {
               <div className="internal-admin-user-divider" />
               <div className="internal-admin-user-meta">
                 <strong>{user?.full_name || user?.email || 'Internal Admin'}</strong>
-                <span>{user?.admin_role || 'Internal Administration'}</span>
+                <span>{access?.admin_role || 'Internal Administration'}</span>
               </div>
               <div className="internal-admin-user-avatar" aria-label="Admin User" title="Admin User">
                 A
@@ -894,7 +936,11 @@ export default function InternalAdminDashboard() {
           <main className="internal-admin-content">
             {isLoading && <div className="internal-admin-loading" role="status">Loading dashboard data...</div>}
             {(loadError || actionError) && <div className="internal-admin-error" role="alert">{loadError || actionError}</div>}
-            {activeTab === 'job-review' && selectedJob ? (
+            {!access ? <div className="internal-admin-error" role="status">{accessError || 'Verifying your permissions…'}</div> : !canTab(activeTab) ? <div className="internal-admin-error">No access to this module.</div> : activeTab==='managed-recruitment' ? (
+              <ManagedRecruitmentPanel key={String(createSchoolFirst)} permissions={access.permissions} initialCreate={createSchoolFirst} onPublished={loadDashboardData}/>
+            ) : activeTab==='role-management' ? (
+              <InternalRoleManager onRolesChanged={setRoles}/>
+            ) : activeTab === 'job-review' && selectedJob ? (
               <JobReviewView job={selectedJob} onBack={() => { setSelectedJob(null); setActiveTab('jobs'); }} onModerate={moderateJob} />
             ) : activeTab === 'school-profile' && selectedSchool ? (
               <SchoolProfileView school={selectedSchool} onBack={() => { setSelectedSchool(null); setActiveTab('verification'); }} onStatusChange={updateSchoolStatus} />
@@ -1094,6 +1140,7 @@ export default function InternalAdminDashboard() {
               </section>
             ) : activeTab === 'verification' ? (
               <section className="internal-admin-schools-view">
+                {can('schools','create')&&<button type="button" className="internal-admin-add-admin-button" onClick={()=>{setCreateSchoolFirst(true);setActiveTab('managed-recruitment');}}>Create School</button>}
                 <div className="internal-admin-school-toolbar">
                   <div className="internal-admin-school-filters" role="tablist" aria-label="Filter schools">
                     {schoolFilters.map((filter) => (
@@ -1111,7 +1158,7 @@ export default function InternalAdminDashboard() {
                       <span role="columnheader">School</span><span role="columnheader">Type</span><span role="columnheader">Location</span><span role="columnheader">Contact Email</span><span role="columnheader">Date Joined</span><span role="columnheader">Status</span><span role="columnheader">Action</span>
                     </div>
                     {visibleSchools.length > 0 ? visibleSchools.map((school) => (
-                      <div className="internal-admin-schools-row" role="row" key={school.name}>
+                      <div className="internal-admin-schools-row" role="row" key={school.school_id}>
                         <strong role="cell"><span className="internal-admin-school-logo">{school.name.charAt(0)}</span>{school.name}</strong>
                         <span role="cell">{school.type}</span><span role="cell">{school.location}</span><span role="cell">{school.email}</span><span role="cell">{school.joined}</span>
                         <span role="cell"><span className={`internal-admin-school-status ${school.status.toLowerCase()}`}>{school.status}</span></span>
@@ -1120,7 +1167,7 @@ export default function InternalAdminDashboard() {
                     )) : <div className="internal-admin-schools-empty">No schools found for this filter.</div>}
                   </div>
                   <footer className="internal-admin-schools-footer">
-                    <span>Showing {filteredSchools.length ? (activeSchoolPage - 1) * SCHOOLS_PER_PAGE + 1 : 0} to {Math.min(activeSchoolPage * SCHOOLS_PER_PAGE, filteredSchools.length)} of {filteredSchools.length} entries</span>
+                    <span>Showing {filteredSchools.length ? (activeSchoolPage - 1) * SCHOOLS_PER_PAGE + 1 : 0} to {((activeSchoolPage - 1) * SCHOOLS_PER_PAGE + filteredSchools.length)} of {pagination.schools.total ?? filteredSchools.length} entries</span>
                     <div className="internal-admin-school-pagination" aria-label="School pages">
                       <button type="button" disabled={activeSchoolPage === 1} onClick={() => setActiveSchoolPage((page) => Math.max(1, page - 1))}>‹</button>
                       {schoolPaginationItems.map((item) => item.toString().startsWith('ellipsis') ? <span key={item}>...</span> : <button key={item} type="button" className={activeSchoolPage === item ? 'is-active' : ''} onClick={() => setActiveSchoolPage(item)}>{item}</button>)}
@@ -1225,11 +1272,11 @@ export default function InternalAdminDashboard() {
                             role: event.target.value,
                             permissions: {
                               ...(adminRoleDefaults[event.target.value] || {}),
-                              matrix: buildPermissionMatrixForRole(event.target.value),
+                              matrix: roleMatrix(event.target.value),
                             },
                           }))}
                         >
-                          {adminRoleOptions.map((role) => <option value={role} key={role}>{role}</option>)}
+                          {allowedRoleNames.map((role) => <option value={role} key={role}>{role}</option>)}
                         </select>
                         <small>Choose a supported Staffroom administrator role. You can adjust its module access below.</small>
                       </label>
@@ -1272,7 +1319,7 @@ export default function InternalAdminDashboard() {
                                     }[action];
                                     return (
                                       <label className="internal-admin-module-permission-action" key={action}>
-                                        <input type="checkbox" checked={Boolean(permissionState[action])} onChange={(event) => updateAdminPermission(module.key, action, event.target.checked)} />
+                                        <input type="checkbox" disabled={!roleMatrix(addAdminForm.role)[module.key]?.[action]} checked={Boolean(permissionState[action])} onChange={(event) => updateAdminPermission(module.key, action, event.target.checked)} />
                                         <span><strong>{actionLabel} {module.module}</strong><small>{actionDescription}</small></span>
                                       </label>
                                     );
@@ -1344,7 +1391,7 @@ export default function InternalAdminDashboard() {
                       <button
                         type="button"
                         className="internal-admin-add-admin-continue"
-                        disabled={(addAdminStep === 1 && !isStepOneValid) || (addAdminStep === 2 && !addAdminForm.role.trim()) || isSendingAdminInvite}
+                        disabled={(addAdminStep === 1 && !isStepOneValid) || (addAdminStep === 2 && !allowedRoleNames.includes(addAdminForm.role)) || isSendingAdminInvite}
                         onClick={() => {
                           if (addAdminStep === 1 && !isStepOneValid) return;
                           if (addAdminStep < 3) {
@@ -1485,7 +1532,7 @@ export default function InternalAdminDashboard() {
                           setAdminStatusFilter('Pending');
                         } else if (chip === 'All Admins') {
                           setAdminStatusFilter('All Statuses');
-                        }
+                        } else if (chip==='Roles & Permissions') {setActiveTab('role-management');} else if (chip==='Audit Log') {setActiveTab('audit-log');}
                       }}
                     >
                       {chip}{chip === 'Pending Invitations' && ` (${pendingInvitationCount})`}
@@ -1599,7 +1646,7 @@ export default function InternalAdminDashboard() {
                         <div className="internal-admin-admin-actions" role="cell">
                           {admin.status === 'Pending' ? (
                             <>
-                              <button type="button" onClick={() => runAction(() => internalAdminService.resendInvitation(admin.invitation_id), 'Invitation resent successfully.')}>Resend</button>
+                              <button type="button" onClick={() => runAction(() => internalAdminService.resendInvitation(admin.invitation_id).then(r=>{if((r?.data?.data??r?.data??{}).delivery!=='sent')throw Error('Email could not be delivered. Retry later.');return r;}), 'Invitation resent successfully.')}>Resend</button>
                               <button type="button" onClick={() => runAction(() => internalAdminService.revokeInvitation(admin.invitation_id), 'Invitation revoked successfully.')}>Revoke</button>
                             </>
                           ) : admin.status === 'Suspended' ? (

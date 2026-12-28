@@ -37,7 +37,7 @@ export default function PersonalAccount() {
       <div className="mx-auto max-w-lg rounded-xl border border-[#d5ddd8] bg-white p-6">
         <div className="mb-6 flex items-center justify-between gap-4"><BrandLogo /><button type="button" onClick={logout} className="text-sm underline">Sign out</button></div>
         <h1 className="text-2xl font-bold">My account</h1>
-        <p className="my-3 text-sm text-gray-600">Your personal account remains active. School access is managed separately by Staffroom.</p>
+        <p className="my-3 text-sm text-gray-600">Your personal account remains active. School access is managed separately by Staffroom. If you signed up for an existing school, an authorized Staffroom admin must verify your authority before granting access.</p>
         {loaded ? <form onSubmit={save} className="space-y-4">
           <label className="block text-sm font-medium">Full name<input className="mt-1 block w-full rounded border border-gray-300 p-2" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></label>
           <label className="block text-sm font-medium">Email<input className="mt-1 block w-full rounded border border-gray-300 bg-gray-50 p-2" type="email" value={form.email} readOnly /></label>
