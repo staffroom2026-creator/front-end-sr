@@ -12,6 +12,7 @@ import ScrollReveal from './components/ScrollReveal';
 import ScrollToTop from './components/ScrollToTop';
 import PwaInstallSnackbar from './components/PwaInstallSnackbar';
 import ProtectedRoute from './components/ProtectedRoute';
+import PersonalAccount from './pages/PersonalAccount';
 import PublicRoute from './components/PublicRoute';
 import SignIn from './pages/SignIn';
 import AdminSignIn from './pages/AdminSignIn';
@@ -155,6 +156,7 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/account" element={<ProtectedRoute allowedRoles={['user']}><PersonalAccount /></ProtectedRoute>} />
         <Route path="/application-submitted" element={<ApplicationSubmitted />} />
         <Route
           path="/internal-admin-dashboard"

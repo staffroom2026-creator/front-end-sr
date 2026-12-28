@@ -44,10 +44,40 @@ const hasCompletedSchoolProfile = (profile = {}, account = {}) => {
 };
 
 export default function ProtectedRoute({ children, allowedRoles = [], requireSchoolProfile = false }) {
-  const { user, token, loading } = useAuth();
+  const { user, token, loading, setUser } = useAuth();
   const location = useLocation();
   const [profileCheck, setProfileCheck] = useState(null);
+  const [scopeCheck, setScopeCheck] = useState(null);
   const role = String(user?.role || user?.user_role || user?.account_type || '').trim().toLowerCase();
+  const needsScopeCheck = Boolean(token && ['user','school'].includes(role) && allowedRoles.length);
+  const scopeKey = `${token}:${role}:${location.pathname}`;
+  useEffect(() => {
+    if (!needsScopeCheck) return undefined;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const res = await profileService.getMe();
+        const payload = res?.data?.data ?? res?.data ?? {};
+        const fresh = payload.user;
+        if (!active || !fresh?.role) return;
+        if (fresh.role !== role || (role === 'school' && fresh.school_id !== undefined && fresh.school_id !== user?.school_id)) {
+          const next = { ...fresh, setup_completed: payload.profile?.setup_completed ?? true };
+          sessionStorage.setItem('staffroom_user', JSON.stringify(next));
+          sessionStorage.removeItem('staffroom_school_profile');
+          sessionStorage.removeItem('staffroom_jobs_cache');
+          sessionStorage.removeItem('staffroom_applications_cache');
+          setUser(next);
+        }
+        setScopeCheck({ key: scopeKey, ok: true });
+      } catch {
+        if (active) setScopeCheck({ key: scopeKey, ok: false });
+      }
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    const interval = window.setInterval(refresh, 30000);
+    return () => { active = false; window.removeEventListener('focus', refresh); window.clearInterval(interval); };
+  }, [needsScopeCheck, scopeKey, role, setUser, user?.school_id]);
   const needsProfileCheck = Boolean(token && requireSchoolProfile && role === 'school');
   const userSetupFlag =
     user?.setup_completed ??
@@ -91,8 +121,11 @@ export default function ProtectedRoute({ children, allowedRoles = [], requireSch
   }
 
   if (allowedRoles.length && !allowedRoles.includes(role)) {
-    return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
+    const route = { user: '/account', teacher: '/teacher-dashboard', school: '/school-dashboard' }[role] || '/signin';
+    return <Navigate to={route} replace />;
   }
+  if (needsScopeCheck && scopeCheck?.key !== scopeKey) return <div className="flex min-h-screen items-center justify-center">Checking account access...</div>;
+  if (needsScopeCheck && !scopeCheck?.ok) return <div className="flex min-h-screen items-center justify-center">Unable to verify access. Reconnect and refresh.</div>;
 
   const onboardingRequired = user?.onboarding_required === true || user?.onboarding_required === 'true' || user?.onboarding_required === 1 || user?.onboarding_required === '1';
   if (onboardingRequired && requireSchoolProfile && role === 'school' && location.pathname !== '/sch-info') {

@@ -156,6 +156,8 @@ export default function SignIn() {
         navigate('/school-dashboard', { state: { email: form.email, role, profile: user } });
       } else if (role === 'admin') {
         navigate('/admin-dashboard');
+      } else if (role === 'user') {
+        navigate('/account');
       } else if (role === 'police') {
         navigate('/internal-admin-dashboard');
       } else {

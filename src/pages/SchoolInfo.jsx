@@ -116,9 +116,9 @@ export default function SchoolInfo() {
       if (active) {
         setForm((current) => ({
           ...current,
-          schoolName: profile.school_name || account.full_name || current.schoolName,
-          schoolEmail: profile.email || account.email || current.schoolEmail,
-          phone: profile.phone || account.phone || current.phone,
+          schoolName: profile.school_name ?? (profile.school_id ? current.schoolName : account.full_name || current.schoolName),
+          schoolEmail: profile.school_id ? (profile.email ?? current.schoolEmail) : (profile.email || account.email || current.schoolEmail),
+          phone: profile.school_id ? (profile.phone ?? current.phone) : (profile.phone || account.phone || current.phone),
           address: profile.address || current.address,
           country: country || current.country,
           state: state || current.state,
@@ -233,6 +233,7 @@ export default function SchoolInfo() {
         state: form.state.trim(),
         country: form.country,
         lga: form.city.trim(),
+        email: form.schoolEmail.trim(),
         phone: form.phone.trim(),
         setup_completed: true,
         school_type: form.type,
