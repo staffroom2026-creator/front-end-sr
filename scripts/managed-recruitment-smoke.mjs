@@ -1,0 +1,72 @@
+import {createServer} from 'vite';
+import baseConfig from '../vite.config.js';
+import {createServer as http} from 'node:http';
+import {spawn} from 'node:child_process';
+import {mkdtemp,mkdir,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const output=path.join(process.cwd(),'..','staffroom_managed_test_results');
+await mkdir(output,{recursive:true});
+let created=null,published=null,active=false,short=false,reissue=false,challengeCalls=0;
+const token='a'.repeat(64), school={school_id:'SCH-SYNTHETIC',school_name:'Fictional Cedar School',state:'Edo',lga:'Benin',email:'school@example.invalid',registered:0,admin_status:'active'};
+const permissions={schools:{view:true,create:true,edit:true},jobs:{view:true,create:true,approve:true},guest_access:{view:true,create:true,edit:true}};
+const mock=http(async(req,res)=>{
+ const url=new URL(req.url,'http://localhost'),parts=[];for await(const p of req)parts.push(p);
+ let body={};try{body=JSON.parse(Buffer.concat(parts).toString()||'{}');}catch{}
+ let data={},status=200;
+ if(url.pathname==='/api/internal-admin/me')data={admin_role:'Recruitment Operations',permissions,is_super_admin:false};
+ else if(url.pathname==='/api/internal-admin/managed-schools'){if(req.method==='POST'){created=body;data=school;}else data={schools:created?[school]:[],total:created?1:0};}
+ else if(url.pathname==='/api/internal-admin/job-batches'){published=body;data={batch_id:'BAT-SYNTHETIC',job_ids:['JOB-1','JOB-2'],delivery:'sent'};}
+ else if(url.pathname==='/api/internal-admin/jobs')data={jobs:[],pagination:{total:0}};
+ else if(url.pathname==='/api/internal-admin/schools')data={schools:[],pagination:{total:0}};
+ else if(url.pathname==='/api/guest-school/challenge'){assert.equal(body.token,token);challengeCalls++;data={challenge_id:'OTP-TEST',expires_in:300};}
+ else if(url.pathname==='/api/guest-school/verify'){assert.equal(body.code,'123456');active=true;data={expires_at:Math.floor(Date.now()/1000)+600};}
+ else if(url.pathname==='/api/guest-school/vacancies'){if(!active)status=401;else data={school_name:school.school_name,expires_at:Math.floor(Date.now()/1000)+(short?2:600),total:2,jobs:[{job_id:'JOB-1',title:'Maths Teacher',location:'Benin',status:'published',applicant_count:1,description:'Fictional vacancy'},{job_id:'JOB-2',title:'Science Teacher',location:'Benin',status:'published',applicant_count:0}]};}
+ else if(url.pathname==='/api/guest-school/vacancies/JOB-1/applicants'){data={job:{job_id:'JOB-1',title:'Maths Teacher'},applicants:[{application_id:'APP-1',teacher_name:'Fictional Applicant',status:'submitted',teacher_email:'applicant@example.invalid',role_title:'Maths Teacher'}],total:1,expires_at:Math.floor(Date.now()/1000)+600};}
+ else if(url.pathname==='/api/guest-school/reissue'){assert.equal(body.token,token);reissue=true;}
+ else if(url.pathname==='/api/guest-school/logout'){active=false;}
+ else if(url.pathname.startsWith('/api/')){status=404;}
+ res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({success:status===200,data,message:status===401?'Session expired':'Mock'}));
+});
+await new Promise(r=>mock.listen(0,'127.0.0.1',r));
+const target='http://127.0.0.1:'+mock.address().port,port=5187;
+const dir=await mkdtemp(path.join(tmpdir(),'sr-managed-chrome-'));const sleep=ms=>new Promise(r=>setTimeout(r,ms));let vite,chrome,ws;
+try{
+ vite=await createServer({...baseConfig,configFile:false,server:{host:'127.0.0.1',port,strictPort:true,proxy:Object.fromEntries(['/api','/auth','/teachers','/uploads','/health'].map(p=>[p,{target,changeOrigin:true}]))}});
+ await vite.listen();
+ chrome=spawn(process.env.CHROME_EXE||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new','--disable-gpu','--disable-background-networking','--disable-sync','--no-first-run','--no-default-browser-check','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost','--no-proxy-server','--remote-debugging-port=0','--user-data-dir='+dir,'--window-size=1360,920','about:blank'],{stdio:'ignore'});
+ let debug;for(let i=0;i<60;i++){try{debug=(await readFile(path.join(dir,'DevToolsActivePort'),'utf8')).split('\n')[0];break;}catch{await sleep(500);}}
+ assert.ok(debug);
+ const tabs=await(await fetch('http://127.0.0.1:'+debug+'/json/list')).json();ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);
+ await new Promise((r,j)=>{ws.addEventListener('open',r,{once:true});ws.addEventListener('error',j,{once:true});});
+ let id=0;const pending=new Map();ws.addEventListener('message',event=>{const m=JSON.parse(event.data);if(m.method==='Runtime.exceptionThrown')console.log('Browser error:',JSON.stringify(m.params.exceptionDetails).slice(0,500));if(m.id&&pending.has(m.id)){const {r,j}=pending.get(m.id);pending.delete(m.id);m.error?j(Error(m.error.message)):r(m.result);}});
+ const cdp=(method,params={})=>new Promise((r,j)=>{let n=++id;pending.set(n,{r,j});ws.send(JSON.stringify({id:n,method,params}));setTimeout(()=>{if(pending.delete(n))j(Error(method+' timeout'));},20000).unref();});
+ await cdp('Page.enable');await cdp('Runtime.enable');
+ await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"if(location.origin==='http://127.0.0.1:5187'&&location.pathname==='/internal-admin-dashboard'){sessionStorage.setItem('staffroom_token','mock-admin');sessionStorage.setItem('staffroom_user',JSON.stringify({user_id:'synthetic-admin',role:'police',full_name:'Synthetic Admin'}));}"});
+ const ev=async e=>{const r=await cdp('Runtime.evaluate',{expression:e,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
+ const snap=async n=>{const r=await cdp('Page.captureScreenshot',{format:'png'});await writeFile(path.join(output,n),Buffer.from(r.data,'base64'));};
+ const until=async e=>{for(let i=0;i<100;i++){if(await ev(e))return;await sleep(300);}console.log(await ev("document.body.innerText.slice(0,1200)"));await snap('failure.png');throw Error(e);};
+ const click=async t=>ev("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim().includes("+JSON.stringify(t)+"))?.click()");
+ const fill=async(label,value,index=0)=>ev("(()=>{const els=[...document.querySelectorAll('label')].filter(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+"));const el=els["+index+"]?.querySelector('input,textarea');if(!el)throw Error('field missing');const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ const nav=async p=>cdp('Page.navigate',{url:'http://127.0.0.1:'+port+p});
+ await nav('/internal-admin-dashboard');await until("document.body.innerText.includes('Managed Opportunities')");
+ assert.equal(await ev("document.querySelector('.internal-admin-nav').innerText.includes('Admin Management')"),false);
+ await click('Managed Opportunities');await until("document.body.innerText.includes('Select an existing school')");
+ await click('Create school');await until("document.body.innerText.includes('Create independent school')");
+ await fill('School name','Fictional Cedar School');await fill('Authorized school email','school@example.invalid');await fill('State','Edo');await fill('City / LGA','Benin');await fill('Institutional address','Synthetic location');
+ await ev("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('confirmed the school')).querySelector('input').click()");
+ await snap('create-school.png');await click('Save school');await until("document.body.innerText.includes('Selected school: Fictional Cedar School')");
+ assert.equal(created.school_name,'Fictional Cedar School');
+ await ev("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('authorized contact for school')).querySelector('input').click()");
+ await fill('Vacancy title','Maths Teacher');await fill('Subject / role','Maths');await fill('Location','Benin');await fill('Application deadline','2027-01-30');await fill('Job description','Synthetic Maths opening');
+ await click('Add another vacancy');await fill('Vacancy title','Science Teacher',1);await fill('Subject / role','Science',1);await fill('Location','Benin',1);await fill('Application deadline','2027-01-30',1);await fill('Job description','Synthetic Science opening',1);
+ await snap('batch-draft.png');await click('Review batch');await until("document.body.innerText.includes('Review & publish')");await click('Publish & send access');await until("document.body.innerText.includes('BAT-SYNTHETIC')");
+ assert.equal(published.jobs.length,2);assert.equal(published.school_id,school.school_id);await snap('batch-published.png');
+ console.log('PASS: actual admin route, permission-filtered navigation, school creation and two-vacancy batch');
+ await nav('/school-access#'+token);await until("document.body.innerText.includes('Send verification code')");await nav('/school-access#'+token);await until("document.body.innerText.includes('Send verification code')");assert.equal(challengeCalls,0);await click('Send verification code');await until("document.body.innerText.includes('Verify & open vacancies')");assert.equal(challengeCalls,1);await snap('guest-otp.png');await fill('Verification code','123456');await click('Verify & open vacancies');await until("document.body.innerText.includes('Maths Teacher') && document.body.innerText.includes('Science Teacher')");await snap('guest-vacancies.png');
+ await click('Maths Teacher');await until("document.body.innerText.includes('Fictional Applicant')");await snap('guest-applicants.png');await nav('/school-access');await until("document.body.innerText.includes('Science Teacher')");
+ short=true;await nav('/school-access');await until("document.body.innerText.includes('Your secure session has expired')");assert.equal(await ev("document.body.innerText.includes('Fictional Applicant')"),false);await click('Request a new access link');await until("document.body.innerText.includes('Check your email')");assert.equal(reissue,true);await snap('guest-expired.png');
+ console.log('PASS: guest OTP, vacancies, scoped applicants, refresh, expiry and reissue UI');
+ console.log('Screenshots: '+output);
+}finally{if(ws)ws.close();if(chrome)chrome.kill();if(vite)await vite.close();await new Promise(r=>mock.close(r));}

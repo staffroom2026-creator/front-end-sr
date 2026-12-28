@@ -16,6 +16,8 @@ import PersonalAccount from './pages/PersonalAccount';
 import PublicRoute from './components/PublicRoute';
 import SignIn from './pages/SignIn';
 import AdminSignIn from './pages/AdminSignIn';
+import SchoolGuestAccess from './pages/SchoolGuestAccess';
+import InternalAdminActivation from './pages/InternalAdminActivation';
 import SignUp from './pages/SignUp';
 import ForgotPassword from './pages/ForgotPassword';
 import CheckEmail from './pages/CheckEmail';
@@ -136,6 +138,9 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/signin" element={<PublicRoute><SignIn /></PublicRoute>} />
         <Route path="/admin-signin" element={<PublicRoute><AdminSignIn /></PublicRoute>} />
+              <Route path="/internal-admin/signin" element={<AdminSignIn />} />
+              <Route path="/internal-admin/activate" element={<InternalAdminActivation />} />
+              <Route path="/school-access" element={<SchoolGuestAccess />} />
         <Route path="/signup" element={<PublicRoute><SignUp /></PublicRoute>} />
         <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
         <Route path="/check-email" element={<PublicRoute><CheckEmail /></PublicRoute>} />

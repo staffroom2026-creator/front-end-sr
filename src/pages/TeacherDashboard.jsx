@@ -242,6 +242,7 @@ const normalizeJobData = (job = {}, index = 0) => {
     job_id: realJobId,
     title: job.title || job.role || job.position || 'Teaching Opportunity',
     school: job.school || job.school_name || job.employer || 'School',
+    publisherType: job.publisher_type || 'school',
     location,
     city,
     state,
@@ -5377,7 +5378,7 @@ export default function TeacherDashboard() {
                                   <span className="td-job-type-badge td-job-type-badge--full">{String(job.type || 'FULL-TIME').toUpperCase()}</span>
                                 </div>
                               </div>
-                              <p className="td-job-school">{job.school}</p>
+                              <p className="td-job-school">{job.school}{job.publisherType === 'staffroom' && <small className="block text-[#266b42]">Published on behalf of the school by Staffroom</small>}</p>
 
                               <div className="td-job-tags td-mobile-only-tags">
                                 <span className="td-mobile-tag--green">{String(job.location || '').toUpperCase()}</span>
@@ -5666,7 +5667,7 @@ export default function TeacherDashboard() {
                               <span className="td-hot-time">{job.timeLabel}</span>
                             </div>
                             <h3 className="td-hot-title">{job.title}</h3>
-                            <p className="td-hot-school">{job.school} <span className="td-dot">•</span> {job.location}</p>
+                            <p className="td-hot-school">{job.school}{job.publisherType === 'staffroom' && <small className="block text-[#266b42]">Published by Staffroom</small>} <span className="td-dot">•</span> {job.location}</p>
                             <div className="td-hot-salary-range">SALARY RANGE</div>
                             <div className="td-hot-footer">
                               <div className="td-hot-salary-value">{job.salaryStr}</div>
