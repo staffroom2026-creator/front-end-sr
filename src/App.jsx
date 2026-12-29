@@ -59,7 +59,7 @@ function LandingPage() {
 
 function DashboardLoader({ label = 'Dashboard' }) {
   return (
-    <div role="status" aria-label={label} style={{
+    <div data-launch-pending="" role="status" aria-label={label} style={{
       minHeight: '100vh',
       background: '#f6f8f7',
       display: 'grid',

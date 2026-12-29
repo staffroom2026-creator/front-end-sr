@@ -83,7 +83,7 @@ export default function PublicRoute({ children }) {
   }, [profileCheckKey, profileCheckPending, user]);
 
   if (loading || profileCheckPending) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-gray-700">Loading...</div>;
+    return <div data-launch-pending="" className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-gray-700">Loading...</div>;
   }
 
   if (token && user) {

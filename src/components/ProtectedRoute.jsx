@@ -113,7 +113,7 @@ export default function ProtectedRoute({ children, allowedRoles = [], requireSch
   }, [profileCheckKey, profileCheckPending, user]);
 
   if (loading) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-gray-700">Loading...</div>;
+    return <div data-launch-pending="" className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-gray-700">Loading...</div>;
   }
 
   if (!token || !user) {
@@ -124,7 +124,7 @@ export default function ProtectedRoute({ children, allowedRoles = [], requireSch
     const route = { user: '/account', teacher: '/teacher-dashboard', school: '/school-dashboard' }[role] || '/signin';
     return <Navigate to={route} replace />;
   }
-  if (needsScopeCheck && scopeCheck?.key !== scopeKey) return <div className="flex min-h-screen items-center justify-center">Checking account access...</div>;
+  if (needsScopeCheck && scopeCheck?.key !== scopeKey) return <div data-launch-pending="" className="flex min-h-screen items-center justify-center">Checking account access...</div>;
   if (needsScopeCheck && !scopeCheck?.ok) return <div className="flex min-h-screen items-center justify-center">Unable to verify access. Reconnect and refresh.</div>;
 
   const onboardingRequired = user?.onboarding_required === true || user?.onboarding_required === 'true' || user?.onboarding_required === 1 || user?.onboarding_required === '1';
@@ -133,7 +133,7 @@ export default function ProtectedRoute({ children, allowedRoles = [], requireSch
   }
 
   if (profileCheckPending) {
-    return <div className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-gray-700">Loading profile...</div>;
+    return <div data-launch-pending="" className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-gray-700">Loading profile...</div>;
   }
 
   const hasKnownSetupState = userSetupFlag !== undefined;

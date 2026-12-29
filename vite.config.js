@@ -2,11 +2,13 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { launchColor, pwaLaunch } from './scripts/pwa-launch.mjs'
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    pwaLaunch(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
@@ -15,8 +17,8 @@ export default defineConfig({
         name: 'Staffroom',
         short_name: 'Staffroom',
         description: 'Staffroom teacher dashboard',
-        theme_color: '#0f172a',
-        background_color: '#f8fafc',
+        theme_color: launchColor,
+        background_color: launchColor,
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
@@ -34,15 +36,17 @@ export default defineConfig({
             type: 'image/png',
           },
           {
-            src: '/pwa-512x512.png',
+            src: '/pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'maskable any',
+            purpose: 'maskable',
           },
         ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp}'],
+        // Only the device-specific iOS startup image is needed by each installation.
+        globIgnores: ['startup/**'],
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         importScripts: ['/push-sw.js'],
       },
