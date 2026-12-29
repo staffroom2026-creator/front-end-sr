@@ -53,6 +53,7 @@ export default function SchoolMembershipPanel({ schoolId }) {
           <div>
             <p className="font-semibold">{state.member.full_name || 'School administrator'}</p>
             <p>{state.member.email}</p>
+            {state.member.administrator_position && <p>{state.member.administrator_position}</p>}
             <p className="text-xs text-gray-600">Active school access</p>
           </div>
           {confirmRemoval ? (

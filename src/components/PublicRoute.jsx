@@ -22,7 +22,7 @@ export default function PublicRoute({ children }) {
       return <Navigate to={schoolSetupFlag(user) === false ? '/sch-info' : '/school-dashboard'} replace />;
     }
     if (role === 'user' && ['/signin', '/admin-signin'].includes(location.pathname)) {
-      return <Navigate to="/account" replace />;
+      return <Navigate to={user.school_onboarding?.state ? '/sch-info' : '/account'} replace />;
     }
 
     if (role && ['teacher', 'admin', 'police'].includes(role)) {

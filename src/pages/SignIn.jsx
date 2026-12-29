@@ -158,7 +158,7 @@ export default function SignIn() {
       } else if (role === 'admin') {
         navigate('/admin-dashboard');
       } else if (role === 'user') {
-        navigate('/account', { replace: true });
+        navigate(user?.school_onboarding?.state ? '/sch-info' : '/account', { replace: true });
       } else if (role === 'police') {
         navigate('/internal-admin-dashboard');
       } else {
