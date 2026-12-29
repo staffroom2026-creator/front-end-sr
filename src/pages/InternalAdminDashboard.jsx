@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AdminFrame from '../components/internalAdmin/AdminFrame';
+import useDashboardHistory from '../hooks/useDashboardHistory';
 import AdminOverview from '../components/internalAdmin/AdminOverview';
 import AdminJobs from '../components/internalAdmin/AdminJobs';
 import AdminJobDetails from '../components/internalAdmin/AdminJobDetails';
@@ -121,13 +122,14 @@ async function readSections(requests, legacy) {
 }
 
 const detailTabs = { 'job-review': 'jobs', 'school-profile': 'verification', 'teacher-profile': 'teachers' };
+const defaultSections = { jobs: 'All', verification: 'All Schools', teachers: 'All Teachers', 'admin-management': 'All Statuses' };
 const adminRowKey = admin => admin.invitation_id != null
   ? `invitation-${admin.invitation_id}`
   : `admin-${admin.admin_id ?? admin.email}`;
 
 export default function InternalAdminDashboard() {
   const { user, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState('overview');
+  const [chosenTab, setActiveTab] = useState(null);
   const [overview, setOverview] = useState({});
   const [access, setAccess] = useState(null);
   const [accessError, setAccessError] = useState('');
@@ -179,10 +181,6 @@ export default function InternalAdminDashboard() {
   }, [accessAttempt]);
 
   useEffect(() => {
-    if (!access) return;
-    if (!canTab(activeTab)) setActiveTab(navItems.find(([key]) => canTab(key))?.[0] || 'no-access');
-  }, [access, activeTab, canTab]);
-  useEffect(() => {
     if (!access?.is_super_admin) return;
     let live = true;
     managedRecruitment.roles().then(response => {
@@ -193,19 +191,23 @@ export default function InternalAdminDashboard() {
     return () => { live = false; };
   }, [access?.is_super_admin]);
   const visibleNav = navItems.filter(([key])=>canTab(key));
-  const [activeJobFilter, setActiveJobFilter] = useState('All');
+  // Permission discovery (including the legacy API) must not add history entries.
+  const firstTab = visibleNav[0]?.[0] || 'no-access';
+  const requestedTab = chosenTab ?? firstTab;
+  const activeTab = canTab(requestedTab) ? requestedTab : firstTab;
+  const [activeJobFilter, setActiveJobFilter] = useState(defaultSections.jobs);
   const [activeJobPage, setActiveJobPage] = useState(1);
   const [selectedJob, setSelectedJob] = useState(null);
   const [jobOrigin, setJobOrigin] = useState('jobs');
-  const [schoolQuery, setSchoolQuery] = useState({ filter: 'All Schools', search: '', location: '', page: 1 });
+  const [schoolQuery, setSchoolQuery] = useState({ filter: defaultSections.verification, search: '', location: '', page: 1 });
   const [selectedSchool, setSelectedSchool] = useState(null);
-  const [teacherQuery, setTeacherQuery] = useState({ filter: 'All Teachers', search: '', page: 1 });
+  const [teacherQuery, setTeacherQuery] = useState({ filter: defaultSections.teachers, search: '', page: 1 });
   const [selectedTeacher, setSelectedTeacher] = useState(null);
   const [adminRows, setAdminRows] = useState([]);
   const [invitationRows, setInvitationRows] = useState([]);
   const [adminSearch, setAdminSearch] = useState('');
   const [adminRoleFilter, setAdminRoleFilter] = useState('All Roles');
-  const [adminStatusFilter, setAdminStatusFilter] = useState('All Statuses');
+  const [adminStatusFilter, setAdminStatusFilter] = useState(defaultSections['admin-management']);
   const [adminTimeFilter, setAdminTimeFilter] = useState('Any time');
   const [adminPage, setAdminPage] = useState(1);
   const [checkedAdmins, setCheckedAdmins] = useState([]);
@@ -242,6 +244,48 @@ export default function InternalAdminDashboard() {
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
+
+  const parentTab = detailTabs[requestedTab] ?? requestedTab;
+  const section = {
+    jobs: activeJobFilter,
+    teachers: teacherQuery.filter,
+    verification: schoolQuery.filter,
+    'admin-management': adminStatusFilter,
+  }[parentTab];
+  const record = {
+    'job-review': selectedJob,
+    'teacher-profile': selectedTeacher,
+    'school-profile': selectedSchool,
+  }[requestedTab];
+  useDashboardHistory({
+    ready: Boolean(access),
+    initialTab: { activeTab: firstTab, section: defaultSections[firstTab] },
+    tab: { activeTab: parentTab, section },
+    detailKey: record ? [requestedTab, record.job_id ?? record.teacher_id ?? record.user_id ?? record.school_id ?? record.id]
+      : requestedTab === 'managed-recruitment' && createSchoolFirst ? 'create-school' : null,
+    details: { requestedTab, record, jobOrigin, createSchoolFirst },
+    restore(tab, saved) {
+      const next = saved?.record ? saved.requestedTab : tab.activeTab;
+      setActiveTab(next);
+      setSelectedJob(next === 'job-review' ? saved?.record : null);
+      setSelectedTeacher(next === 'teacher-profile' ? saved?.record : null);
+      setSelectedSchool(next === 'school-profile' ? saved?.record : null);
+      setJobOrigin(saved?.jobOrigin || 'jobs');
+      setCreateSchoolFirst(Boolean(saved?.createSchoolFirst));
+      setSelectedAdmin(null);
+      if (tab.activeTab === 'jobs' && tab.section !== activeJobFilter) {
+        setActiveJobFilter(tab.section);
+        setActiveJobPage(1);
+      } else if (tab.activeTab === 'teachers' && tab.section !== teacherQuery.filter) {
+        setTeacherQuery(current => ({ ...current, filter: tab.section, page: 1 }));
+      } else if (tab.activeTab === 'verification' && tab.section !== schoolQuery.filter) {
+        setSchoolQuery(current => ({ ...current, filter: tab.section, page: 1 }));
+      } else if (tab.activeTab === 'admin-management' && tab.section !== adminStatusFilter) {
+        setAdminStatusFilter(tab.section);
+        setAdminPage(1);
+      }
+    },
+  });
 
   const unwrap = (response) => response?.data?.data ?? response?.data ?? {};
   const collection = (payload, keys) => {
@@ -611,7 +655,7 @@ export default function InternalAdminDashboard() {
         navItems={visibleNav}
         activeTab={activeTab}
         currentSection={detailTabs[activeTab] || (activeTab === 'add-admin' ? 'admin-management' : activeTab)}
-        onNavigate={setActiveTab}
+        onNavigate={key => { if (key !== activeTab) setActiveTab(key); }}
         onLogout={logout}
         hasUnread={hasUnread}
         hasReports={hasReports}

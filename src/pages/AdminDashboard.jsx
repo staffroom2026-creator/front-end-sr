@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/authContext.js";
 import { useLocation } from "react-router-dom";
+import useDashboardHistory from "../hooks/useDashboardHistory";
 import { adminService } from "../services/adminService";
 import { apiErrorMessage, API_ORIGIN } from "../services/api";
 import { jobService } from "../services/jobService";
@@ -298,7 +299,6 @@ export default function AdminDashboard() {
   const [selectedJob, setSelectedJob] = useState(null);
   const [closingJobId, setClosingJobId] = useState(null);
   const [publishingDraftId, setPublishingDraftId] = useState(null);
-  const isRestoringAdminHistory = useRef(false);
   const [jobDetailView, setJobDetailView] = useState("detail");
   const [applicantFilter, setApplicantFilter] = useState("All");
   const [applicantPage, setApplicantPage] = useState(1);
@@ -499,70 +499,38 @@ export default function AdminDashboard() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  useEffect(() => {
-    const historyKey = "admin-dashboard-view";
-    const currentState = window.history.state || {};
-
-    if (!currentState[historyKey]) {
-      window.history.replaceState(
-        { ...currentState, [historyKey]: { activeTab: "overview", settingsSection: "overview", jobDetailView: "detail" } },
-        "",
-        window.location.href,
-      );
-    }
-
-    const handlePopState = (event) => {
-      const dashboardView = event.state?.[historyKey];
-      if (!dashboardView) return;
-
-      isRestoringAdminHistory.current = true;
-      setActiveTab(dashboardView.activeTab || "overview");
-      setSettingsSection(dashboardView.settingsSection || "overview");
-      setJobDetailView(dashboardView.jobDetailView || "detail");
-      setSelectedJob(dashboardView.selectedJob || null);
-      setSelectedApplicant(dashboardView.selectedApplicant || null);
-      setSelectedTeacherProfile(dashboardView.selectedTeacherProfile || null);
-    };
-
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  useDashboardHistory({
+    initialTab: openSchoolProfile ? { activeTab: "settings", section: "profile" } : { activeTab: "overview" },
+    tab: {
+      activeTab: activeTab === "post-job" ? "jobs" : activeTab,
+      section: activeTab === "settings" ? settingsSection : undefined,
+    },
+    detailKey: activeTab === "post-job" ? "post-job"
+      : selectedJob || selectedApplicant || selectedTeacherProfile ? [
+        selectedJob?.job_id ?? selectedJob?.id, jobDetailView,
+        selectedApplicant?.application_id ?? selectedApplicant?.id,
+        selectedTeacherProfile?.user_id ?? selectedTeacherProfile?.id,
+      ] : null,
+    details: { activeTab, previousTab, jobDetailView, selectedJob, selectedApplicant, selectedTeacherProfile },
+    restore(tab, saved) {
+      setActiveTab(saved?.activeTab ?? tab.activeTab);
+      setPreviousTab(saved?.previousTab ?? "overview");
+      setSettingsSection(tab.section ?? "overview");
+      setJobDetailView(saved?.jobDetailView ?? "detail");
+      setSelectedJob(saved?.selectedJob ?? null);
+      setSelectedApplicant(saved?.selectedApplicant ?? null);
+      setSelectedTeacherProfile(saved?.selectedTeacherProfile ?? null);
+      setOpenJobMenuId(null);
+      setIsNotificationModalOpen(false);
+      setIsShortlistModalOpen(false);
+      setIsRejectModalOpen(false);
+      setIsTeacherInviteModalOpen(false);
+    },
+  });
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, [activeTab, settingsSection, jobDetailView, selectedJob, selectedApplicant, selectedTeacherProfile]);
-
-  useEffect(() => {
-    if (isRestoringAdminHistory.current) {
-      isRestoringAdminHistory.current = false;
-      return;
-    }
-
-    const historyKey = "admin-dashboard-view";
-    const currentView = window.history.state?.[historyKey];
-    const nextView = {
-      activeTab,
-      settingsSection,
-      jobDetailView,
-      selectedJob,
-      selectedApplicant,
-      selectedTeacherProfile,
-    };
-    const sameView = currentView
-      && currentView.activeTab === activeTab
-      && currentView.settingsSection === settingsSection
-      && currentView.jobDetailView === jobDetailView
-      && (currentView.selectedJob?.job_id || currentView.selectedJob?.id || null) === (selectedJob?.job_id || selectedJob?.id || null)
-      && (currentView.selectedApplicant?.application_id || currentView.selectedApplicant?.id || null) === (selectedApplicant?.application_id || selectedApplicant?.id || null)
-      && (currentView.selectedTeacherProfile?.user_id || null) === (selectedTeacherProfile?.user_id || null);
-    if (sameView) return;
-
-    window.history.pushState(
-      { ...(window.history.state || {}), [historyKey]: nextView },
-      "",
-      window.location.href,
-    );
-  }, [activeTab, jobDetailView, selectedApplicant, selectedJob, selectedTeacherProfile, settingsSection]);
 
   const toAssetUrl = (assetPath) => {
     if (!assetPath) return "";

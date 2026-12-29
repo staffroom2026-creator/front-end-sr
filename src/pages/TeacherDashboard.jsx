@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useEffectEvent, useRef, useMemo, useCallback } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import useDashboardHistory from '../hooks/useDashboardHistory';
 import { motion as Motion } from 'framer-motion';
 import BrandLogo from '../components/BrandLogo';
 import FeedbackButton from '../components/FeedbackButton';
@@ -701,12 +702,10 @@ export default function TeacherDashboard() {
   const jobsPerPage = 20;
   const contentRef = useRef(null);
   const navigate = useNavigate();
-  const location = useLocation();
   const { user, logout } = useAuth();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [profileSubTab, setProfileSubTab] = useState('overview');
   const [showMoreInformationModal, setShowMoreInformationModal] = useState(false);
-  const isRestoringDashboardHistory = useRef(false);
   const [selectedJob, setSelectedJob] = useState(null);
   const [selectedJobOrigin, setSelectedJobOrigin] = useState('jobs');
   const [jobs, setJobs] = useState([]);
@@ -1106,48 +1105,46 @@ export default function TeacherDashboard() {
   const [applicationStep, setApplicationStep] = useState(1);
   const [sortBy, setSortBy] = useState('Newest First');
 
-  useEffect(() => {
-    const historyKey = 'teacher-dashboard-view';
-    const currentState = window.history.state || {};
-
-    if (!currentState[historyKey]) {
-      window.history.replaceState(
-        { ...currentState, [historyKey]: { activeTab: 'dashboard', profileSubTab: 'overview' } },
-        '',
-        window.location.href
-      );
-    }
-
-    const handlePopState = (event) => {
-      const dashboardView = event.state?.[historyKey];
-      if (!dashboardView) return;
-
-      isRestoringDashboardHistory.current = true;
-      setActiveTab(dashboardView.activeTab || 'dashboard');
-      setProfileSubTab(dashboardView.profileSubTab || 'overview');
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  useEffect(() => {
-    if (isRestoringDashboardHistory.current) {
-      isRestoringDashboardHistory.current = false;
-      return;
-    }
-
-    const historyKey = 'teacher-dashboard-view';
-    const currentView = window.history.state?.[historyKey];
-    const nextView = { activeTab, profileSubTab };
-    if (currentView?.activeTab === activeTab && currentView?.profileSubTab === profileSubTab) return;
-
-    window.history.pushState(
-      { ...(window.history.state || {}), [historyKey]: nextView },
-      '',
-      window.location.href
-    );
-  }, [activeTab, profileSubTab]);
+  const viewingJob = activeTab === 'jobs' && selectedJob;
+  const viewingInvite = activeTab === 'invitations' && selectedTeacherInvitation;
+  useDashboardHistory({
+    initialTab: { activeTab: 'dashboard' },
+    tab: {
+      activeTab: activeTab === 'application-submitted' ? 'applications' : activeTab,
+      section: {
+        profile: profileSubTab,
+        settings: settingsSubTab,
+        invitations: invitationListMode,
+      }[activeTab],
+      interviews: activeTab === 'invitations' && invitationListMode === 'interviews' ? interviewListTab : undefined,
+    },
+    detailKey: viewingJob ? ['job', selectedJob.job_id ?? selectedJob.id]
+      : viewingInvite ? ['invitation', selectedTeacherInvitation.key, interviewWorkspacePage,
+          interviewWorkspacePage === 'preparation' ? interviewPreparationTab : null]
+      : activeTab === 'application-submitted' ? 'submitted' : null,
+    details: {
+      job: viewingJob || null, selectedJobOrigin,
+      invitation: viewingInvite || null, interviewWorkspacePage, interviewPreparationTab,
+      submitted: activeTab === 'application-submitted',
+    },
+    restore(tab, saved) {
+      setActiveTab(saved?.submitted ? 'application-submitted' : tab.activeTab);
+      setProfileSubTab(tab.activeTab === 'profile' ? tab.section : 'overview');
+      setSettingsSubTab(tab.activeTab === 'settings' ? tab.section : 'overview');
+      setInvitationListMode(tab.activeTab === 'invitations' ? tab.section : 'interviews');
+      setInterviewListTab(tab.interviews ?? 'upcoming');
+      setSelectedJob(saved?.job ?? null);
+      setSelectedJobOrigin(saved?.selectedJobOrigin ?? 'jobs');
+      setSelectedTeacherInvitation(saved?.invitation ?? null);
+      setInterviewWorkspacePage(saved?.invitation ? saved.interviewWorkspacePage : 'list');
+      setInterviewPreparationTab(saved?.interviewPreparationTab ?? 'checklist');
+      setInterviewInfoModal('');
+      setInterviewRescheduleModalOpen(false);
+      setIsNotificationModalOpen(false);
+      setShowApplyModal(false);
+      setShowApplicationSuccessModal(false);
+    },
+  });
 
   const profileFullName = (user?.full_name || [personalFirstName, personalLastName].filter(Boolean).join(' ') || 'Teacher').trim() || 'Teacher';
   const profileAvatarUrl = toTeacherAssetUrl(profileState?.avatar_url || profileState?.profile_photo || profileState?.photo_url || '');
@@ -4370,14 +4367,6 @@ export default function TeacherDashboard() {
       setPasswordError(apiErrorMessage(err, 'Unable to delete account.'));
     }
   };
-
-  useEffect(() => {
-    if (location.pathname === '/application-submitted') {
-      setActiveTab('application-submitted');
-    } else if (location.pathname === '/teacher-dashboard') {
-      setActiveTab('dashboard');
-    }
-  }, [location.pathname]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -10501,7 +10490,7 @@ export default function TeacherDashboard() {
         {[
           { id: 'dashboard', icon: <FiGrid />, label: 'HOME' },
           { id: 'jobs', icon: <FiBriefcase />, label: 'JOBS' },
-          { id: 'application', icon: <FiFileText />, label: 'APPLICATIONS' },
+          { id: 'applications', icon: <FiFileText />, label: 'APPLICATIONS' },
           { id: 'invitations', icon: <FiMail />, label: 'INVITATIONS' },
           { id: 'settings', icon: <FiSettings />, label: 'SETTINGS' },
         ].map(tab => (
