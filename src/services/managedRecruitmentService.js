@@ -2,7 +2,6 @@ import { api, API_BASE_URL } from './api';
 const base = '/api/internal-admin';
 export const payload = (res) => res?.data?.data ?? res?.data ?? {};
 export const managedRecruitment = {
-  me: () => api.get(base + '/me'),
   roles: () => api.get(base + '/roles'),
   createRole: (body) => api.post(base + '/roles', body),
   editRole: (name, body) => api.patch(base + '/roles/' + encodeURIComponent(name), body),

@@ -9,13 +9,28 @@ import assert from 'node:assert/strict';
 const output=path.join(process.cwd(),'..','staffroom_managed_test_results');
 await mkdir(output,{recursive:true});
 let created=null,published=null,active=false,short=false,reissue=false,challengeCalls=0;
+let adminApi='denied',overviewCalls=0,canReadAdmins=false;
 const token='a'.repeat(64), school={school_id:'SCH-SYNTHETIC',school_name:'Fictional Cedar School',state:'Edo',lga:'Benin',email:'school@example.invalid',registered:0,admin_status:'active'};
 const permissions={schools:{view:true,create:true,edit:true},jobs:{view:true,create:true,approve:true},guest_access:{view:true,create:true,edit:true}};
+const pendingJob={job_id:'REVIEW-1',title:'Biology Teacher',school_name:school.school_name,status:'pending_review'};
 const mock=http(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),parts=[];for await(const p of req)parts.push(p);
  let body={};try{body=JSON.parse(Buffer.concat(parts).toString()||'{}');}catch{}
  let data={},status=200;
- if(url.pathname==='/api/internal-admin/me')data={admin_role:'Recruitment Operations',permissions,is_super_admin:false};
+ if(url.pathname==='/api/internal-admin/me'){
+   if(adminApi==='denied')status=403;
+   else if(adminApi==='legacy')status=404;
+   else data={admin_role:'Recruitment Operations',permissions,is_super_admin:false};
+ }
+ else if(url.pathname==='/api/internal-admin/overview'){
+   overviewCalls++;
+   data={stats:{total_teachers:781,pending_reviews:1},pending_jobs:[pendingJob],job_summary:{pending:1}};
+ }
+ else if(url.pathname==='/api/internal-admin/jobs/REVIEW-1')data=pendingJob;
+ else if(url.pathname==='/api/internal-admin/admins'){
+   if(canReadAdmins)data={admins:[{admin_id:'ADMIN-1',full_name:'Test Administrator',status:'suspended'}]};
+   else status=403;
+ }
  else if(url.pathname==='/api/internal-admin/managed-schools'){if(req.method==='POST'){created=body;data=school;}else data={schools:created?[school]:[],total:created?1:0};}
  else if(url.pathname==='/api/internal-admin/job-batches'){published=body;data={batch_id:'BAT-SYNTHETIC',job_ids:['JOB-1','JOB-2'],delivery:'sent'};}
  else if(url.pathname==='/api/internal-admin/jobs')data={jobs:[],pagination:{total:0}};
@@ -27,7 +42,8 @@ const mock=http(async(req,res)=>{
  else if(url.pathname==='/api/guest-school/reissue'){assert.equal(body.token,token);reissue=true;}
  else if(url.pathname==='/api/guest-school/logout'){active=false;}
  else if(url.pathname.startsWith('/api/')){status=404;}
- res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({success:status===200,data,message:status===401?'Session expired':'Mock'}));
+ const message=status===404?'Endpoint not found: internal-admin':status===401?'Session expired':'Mock';
+ res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({success:status===200,data,message}));
 });
 await new Promise(r=>mock.listen(0,'127.0.0.1',r));
 const target='http://127.0.0.1:'+mock.address().port,port=5187;
@@ -50,6 +66,38 @@ try{
  const click=async t=>ev("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim().includes("+JSON.stringify(t)+"))?.click()");
  const fill=async(label,value,index=0)=>ev("(()=>{const els=[...document.querySelectorAll('label')].filter(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+"));const el=els["+index+"]?.querySelector('input,textarea');if(!el)throw Error('field missing');const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})()");
  const nav=async p=>cdp('Page.navigate',{url:'http://127.0.0.1:'+port+p});
+ await nav('/internal-admin-dashboard');
+ await until("document.body.innerText.includes('Try again')");
+ assert.equal(overviewCalls,0,'A permissions denial must not trigger the legacy API');
+ assert.equal(await ev("document.body.innerText.includes('Loading dashboard data')"),false);
+ adminApi='legacy';
+ await click('Try again');
+ await until("document.body.innerText.includes('781') && document.querySelector('.internal-admin-nav')?.innerText.includes('Jobs')");
+ assert.equal(await ev("document.querySelector('.internal-admin-nav').innerText.includes('Admin Management')"),false);
+ assert.equal(await ev("document.body.innerText.includes('Managed Opportunities')"),false);
+ assert.equal(await ev("document.body.innerText.includes('Endpoint not found')"),false);
+ await click('Schools');
+ await until("!!document.querySelector('.internal-admin-schools-view')");
+ await click('Dashboard');
+ await until("document.querySelector('.ia-overview h1')?.textContent==='Overview'");
+ console.log('PASS: Schools and Dashboard sidebar buttons open their original screens');
+ await until("document.querySelector('.ia-queue')?.innerText.includes('Biology Teacher')");
+ await ev("document.querySelector('.ia-queue td button').click()");
+ await until("document.body.innerText.includes('Review Job Posting')");
+ await ev("document.querySelector('.internal-admin-review-back').click()");
+ await until("!!document.querySelector('.ia-queue')");
+ await click('View All');
+ await until("document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Pending Review'");
+ console.log('PASS: overview review queue, job details, back and pending job filter');
+ canReadAdmins=true;
+ await nav('/internal-admin-dashboard');
+ await until("document.body.innerText.includes('Admin Management')");
+ await click('Admin Management');
+ await until("document.body.innerText.includes('Test Administrator')");
+ assert.equal(await ev("document.querySelector('.internal-admin-admin-actions').innerText.trim()"),'View');
+ assert.equal(await ev("document.body.innerText.includes('Add Admin')"),false);
+ console.log('PASS: admin access denial, retry, legacy overview and module permissions');
+ adminApi='modern';
  await nav('/internal-admin-dashboard');await until("document.body.innerText.includes('Managed Opportunities')");
  assert.equal(await ev("document.querySelector('.internal-admin-nav').innerText.includes('Admin Management')"),false);
  await click('Managed Opportunities');await until("document.body.innerText.includes('Select an existing school')");
