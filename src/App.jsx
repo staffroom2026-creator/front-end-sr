@@ -152,7 +152,7 @@ function App() {
         <Route path="/teacher-info" element={<ProtectedRoute allowedRoles={['teacher']}><TeacherInfo /></ProtectedRoute>} />
         <Route path="/1st-success-step" element={<PublicRoute><FirstSuccessStep /></PublicRoute>} />
         <Route path="/sch-info" element={
-          <ProtectedRoute allowedRoles={['school', 'school_admin']}>
+          <ProtectedRoute allowedRoles={['user', 'school', 'school_admin']}>
             <SchoolInfo />
           </ProtectedRoute>
         } />

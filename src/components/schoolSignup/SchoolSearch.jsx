@@ -35,7 +35,7 @@ export default function SchoolSearch({ query, onQuery, onSelect, onAdd }) {
   const current = result?.term === term && result.attempt === attempt ? result : null;
 
   useEffect(() => {
-    if (!term || directoryUnavailable) return;
+    if (term.length < 2 || directoryUnavailable) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
@@ -72,7 +72,8 @@ export default function SchoolSearch({ query, onQuery, onSelect, onAdd }) {
           </button>
         )}
       </div>
-      {term && (
+      {term.length === 1 && <p>Enter at least two characters to search.</p>}
+      {term.length >= 2 && (
         <div className="school-results" aria-live="polite">
           {!current && !directoryUnavailable && <p role="status">Searching for schools…</p>}
           {directoryUnavailable && (
@@ -95,7 +96,7 @@ export default function SchoolSearch({ query, onQuery, onSelect, onAdd }) {
               <ChevronRight size={18} />
             </button>
           ))}
-          {(current || directoryUnavailable) && (
+          {current?.schools && !current.error && !current.unavailable && (
             <button type="button" onClick={onAdd}>
               <span className="school-icon"><Plus size={20} /></span>
               <span><strong>Can't find your school?</strong><small>Add a new school to Staffroom</small></span>

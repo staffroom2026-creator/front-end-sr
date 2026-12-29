@@ -18,15 +18,21 @@ export default function ProtectedRoute({ children, allowedRoles = [], requireSch
     return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
   }
 
-  if (allowedRoles.length && !allowedRoles.includes(role)) {
-    const route = { user: '/account', teacher: '/teacher-dashboard', school: '/school-dashboard', school_admin: '/school-dashboard' }[role];
-    return <Navigate to={route || '/signin'} replace />;
-  }
-
   if (needsScopeCheck && !accessVerified) {
     return <div data-launch-pending={accessVerified === undefined ? '' : undefined} className="flex min-h-screen items-center justify-center bg-[#FAF9F6] text-gray-700">
       {accessVerified === undefined ? 'Checking account access…' : 'Unable to verify access. Reconnect and refresh.'}
     </div>;
+  }
+
+  if (allowedRoles.length && !allowedRoles.includes(role)) {
+    const route = { user: user.school_onboarding?.state ? '/sch-info' : '/account', teacher: '/teacher-dashboard', school: '/school-dashboard', school_admin: '/school-dashboard' }[role];
+    return <Navigate to={route || '/signin'} replace />;
+  }
+
+  if (role === 'user') {
+    const setup = ['search', 'pending'].includes(user.school_onboarding?.state);
+    if (location.pathname === '/sch-info' && !setup) return <Navigate to="/account" replace />;
+    if (location.pathname === '/account' && setup) return <Navigate to="/sch-info" replace />;
   }
 
   if (requireSchoolProfile && schoolSetupFlag(user) !== true) {

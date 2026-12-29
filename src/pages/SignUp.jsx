@@ -102,7 +102,7 @@ export default function SignUp() {
         password: form.password,
         role,
         terms: 1,
-        ...(isSchool && { school_type: 'private' }),
+        ...(isSchool && { school_type: 'private', school_onboarding: 'search_first' }),
       });
       if (result?.success === false) throw new Error(result.message || 'Registration failed. Please try again.');
 
