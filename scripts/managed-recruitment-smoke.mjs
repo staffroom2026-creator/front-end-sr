@@ -13,6 +13,7 @@ let adminApi='denied',overviewCalls=0,canReadAdmins=false;
 const token='a'.repeat(64), school={school_id:'SCH-SYNTHETIC',school_name:'Fictional Cedar School',state:'Edo',lga:'Benin',email:'school@example.invalid',registered:0,admin_status:'active'};
 const permissions={schools:{view:true,create:true,edit:true},jobs:{view:true,create:true,approve:true},guest_access:{view:true,create:true,edit:true}};
 const pendingJob={job_id:'REVIEW-1',title:'Biology Teacher',school_name:school.school_name,status:'pending_review'};
+const teacher={user_id:'TEACHER-1',full_name:'Test Teacher',email:'long.teacher.address@example.invalid',status:'suspended',primary_subject:'["Biology","Science"]',location:'Benin City'};
 const mock=http(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),parts=[];for await(const p of req)parts.push(p);
  let body={};try{body=JSON.parse(Buffer.concat(parts).toString()||'{}');}catch{}
@@ -35,6 +36,9 @@ const mock=http(async(req,res)=>{
  else if(url.pathname==='/api/internal-admin/job-batches'){published=body;data={batch_id:'BAT-SYNTHETIC',job_ids:['JOB-1','JOB-2'],delivery:'sent'};}
  else if(url.pathname==='/api/internal-admin/jobs')data={jobs:[],pagination:{total:0}};
  else if(url.pathname==='/api/internal-admin/schools')data={schools:[],pagination:{total:0}};
+ else if(url.pathname==='/api/internal-admin/teachers')data={teachers:[teacher],pagination:{total:1,last_page:1}};
+ else if(url.pathname==='/api/internal-admin/teachers/TEACHER-1')data={...teacher,role_title:'Science Teacher'};
+ else if(url.pathname==='/api/internal-admin/teachers/TEACHER-1/applications')data={applications:[{application_id:'APP-1',job_title:pendingJob.title,school_name:school.school_name,application_status:'under_review'}]};
  else if(url.pathname==='/api/guest-school/challenge'){assert.equal(body.token,token);challengeCalls++;data={challenge_id:'OTP-TEST',expires_in:300};}
  else if(url.pathname==='/api/guest-school/verify'){assert.equal(body.code,'123456');active=true;data={expires_at:Math.floor(Date.now()/1000)+600};}
  else if(url.pathname==='/api/guest-school/vacancies'){if(!active)status=401;else data={school_name:school.school_name,expires_at:Math.floor(Date.now()/1000)+(short?2:600),total:2,jobs:[{job_id:'JOB-1',title:'Maths Teacher',location:'Benin',status:'published',applicant_count:1,description:'Fictional vacancy'},{job_id:'JOB-2',title:'Science Teacher',location:'Benin',status:'published',applicant_count:0}]};}
@@ -77,7 +81,21 @@ try{
  assert.equal(await ev("document.body.innerText.includes('Managed Opportunities')"),false);
  assert.equal(await ev("document.body.innerText.includes('Endpoint not found')"),false);
  await click('Schools');
- await until("!!document.querySelector('.internal-admin-schools-view')");
+ await until("document.querySelector('main h1')?.textContent==='Schools'");
+ await click('Teachers');
+ await until("document.querySelector('main table')?.innerText.includes('Test Teacher')");
+ await click('Suspended');
+ await until("document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Suspended'");
+ await cdp('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:false});
+ const checkWidth=async()=>assert.equal(await ev("[...document.querySelectorAll('main, main table, main section')].every(el=>el.scrollWidth<=el.clientWidth+1)"),true);
+ await checkWidth();
+ await click('View Profile');
+ await until("document.querySelector('main')?.innerText.includes('Under Review')");
+ await checkWidth();
+ await click('Back to Teachers');
+ await until("document.querySelector('[role=tab][aria-selected=true]')?.textContent==='Suspended'");
+ await cdp('Emulation.clearDeviceMetricsOverride');
+ console.log('PASS: responsive teacher list, profile, applications and return to filtered teachers');
  await click('Dashboard');
  await until("document.querySelector('.ia-overview h1')?.textContent==='Overview'");
  console.log('PASS: Schools and Dashboard sidebar buttons open their original screens');

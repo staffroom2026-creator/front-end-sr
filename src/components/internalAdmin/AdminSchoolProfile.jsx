@@ -1,59 +1,12 @@
-import { createElement, useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { ChevronRight, ClipboardList, Flag, Mail, Pencil, Phone } from 'lucide-react';
 import { internalAdminService } from '../../services/internalAdminService';
 import { apiErrorMessage } from '../../services/api';
 import SchoolMembershipPanel from '../SchoolMembershipPanel';
-import { SchoolLogo, SchoolPages } from './AdminSchools';
-import { schoolData, schoolDate, schoolFields, displayLabel } from './schoolDirectory';
-
-function SchoolStatus({ school, onChange }) {
-  const dialog = useRef(null);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const suspended = school.status === 'Suspended';
-  const action = suspended ? 'Activate School' : 'Suspend School';
-
-  async function submit(event) {
-    event.preventDefault();
-    const reason = new FormData(event.currentTarget).get('reason').trim();
-    if (!reason) return setError('Enter a reason to continue.');
-    if (saving) return;
-    const status = suspended ? 'active' : 'suspended';
-    setSaving(true);
-    setError('');
-    try {
-      schoolData(await internalAdminService.updateSchoolStatus(school.id, { status, reason }));
-      dialog.current?.close();
-      onChange(status);
-    } catch (err) {
-      setError(apiErrorMessage(err, 'Unable to update the school status.'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="ia-sch-action" data-status={school.status}>
-      <button type="button" onClick={() => dialog.current.showModal()}>{action}</button>
-      <dialog ref={dialog} aria-labelledby="school-status-title"
-        onCancel={event => { if (saving) event.preventDefault(); }}
-        onClose={event => { event.currentTarget.querySelector('form').reset(); setError(''); }}>
-        <form onSubmit={submit}>
-          <h2 id="school-status-title">{action}</h2>
-          <p>{school.name}</p>
-          <label>Reason for {suspended ? 'activation' : 'suspension'}
-            <textarea name="reason" rows={3} required maxLength={5000} disabled={saving} />
-          </label>
-          {error && <p role="alert">{error}</p>}
-          <div>
-            <button type="button" disabled={saving} onClick={() => dialog.current.close()}>Cancel</button>
-            <button type="submit" disabled={saving}>{saving ? 'Saving…' : action}</button>
-          </div>
-        </form>
-      </dialog>
-    </div>
-  );
-}
+import { SchoolLogo } from './AdminSchools';
+import { AccountStatusAction, DirectoryPages } from './AdminDirectory';
+import { directoryData, directoryDate, displayLabel } from './directory';
+import { schoolFields } from './schoolDirectory';
 
 function activityItems(profile, jobs, joined) {
   const activity = profile.activity_timeline || profile.activity;
@@ -82,16 +35,16 @@ function activityItems(profile, jobs, joined) {
 function ActivityTimeline({ items }) {
   const yesterday = new Date();
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const yesterdayLabel = schoolDate(yesterday);
+  const yesterdayLabel = directoryDate(yesterday);
   return (
-    <section className="ia-sch-card ia-sch-timeline">
+    <section className="ia-dir-card ia-sch-timeline">
       <h2>Activity Timeline</h2>
       {!items.length ? <p>No activity recorded yet.</p> : (
         <ol>
           {items.map(({ title, date, icon: Icon = Pencil }, i) => (
             <li key={i}>
               <span>{createElement(Icon, { size: 13, 'aria-hidden': true })}</span>
-              <div>{title}<small>{schoolDate(date) === yesterdayLabel ? 'Yesterday' : schoolDate(date)}</small></div>
+              <div>{title}<small>{directoryDate(date) === yesterdayLabel ? 'Yesterday' : directoryDate(date)}</small></div>
             </li>
           ))}
         </ol>
@@ -102,7 +55,7 @@ function ActivityTimeline({ items }) {
 
 function SchoolInformation({ school }) {
   return (
-    <section className="ia-sch-card ia-sch-info">
+    <section className="ia-dir-card ia-sch-info">
       <h2>School Information</h2>
       <div>
         <dl>
@@ -129,8 +82,8 @@ function JobRow({ job }) {
       <th scope="row">{job.title || job.role || '—'}</th>
       <td data-label="Type">{type || '—'}</td>
       <td data-label="Apps">{job.applications_count ?? job.application_count ?? '—'}</td>
-      <td data-label="Posted">{schoolDate(job.posted_at || job.published_at || job.created_at || job.submitted_at)}</td>
-      <td><span className="ia-sch-badge" data-status={status}>{status || '—'}</span></td>
+      <td data-label="Posted">{directoryDate(job.posted_at || job.published_at || job.created_at || job.submitted_at)}</td>
+      <td><span className="ia-dir-badge" data-status={status}>{status || '—'}</span></td>
     </tr>
   );
 }
@@ -147,7 +100,7 @@ function SchoolJobs({ id, jobs, jobCount, canViewJobs }) {
     if (!fetchAll || !page) return;
     let live = true;
     internalAdminService.getJobs({ school_id: id, page, per_page: 10 }).then(response => {
-      const data = schoolData(response);
+      const data = directoryData(response);
       const rows = Array.isArray(data) ? data : data.jobs || data.items || [];
       if (live) setResult({
         page, pages: Number(data.pagination?.last_page || 1),
@@ -162,7 +115,7 @@ function SchoolJobs({ id, jobs, jobCount, canViewJobs }) {
   const visible = !expanded ? jobs.slice(0, 2) : fetchAll ? result?.rows : jobs;
   const error = expanded && result?.error;
   return (
-    <section className="ia-sch-card ia-sch-jobs">
+    <section className="ia-dir-card ia-sch-jobs">
       <div>
         <h2>{expanded ? 'All Jobs' : 'Recent Jobs'}</h2>
         {(jobs.length > 2 || fetchAll) && (
@@ -178,12 +131,12 @@ function SchoolJobs({ id, jobs, jobCount, canViewJobs }) {
         </tr></thead>
         <tbody>
           {loading || error || !visible?.length ? (
-            <tr><td className="ia-sch-message" colSpan={5}>{loading ? 'Loading jobs…' : error || 'No jobs to show.'}</td></tr>
+            <tr><td className="ia-dir-message" colSpan={5}>{loading ? 'Loading jobs…' : error || 'No jobs to show.'}</td></tr>
           ) : visible.map(job => <JobRow job={job} key={job.job_id || job.id} />)}
         </tbody>
       </table>
       {expanded && !loading && result?.pages > 1 && (
-        <footer><SchoolPages page={page} pages={result.pages} onPage={setPage} /></footer>
+        <footer><DirectoryPages page={page} pages={result.pages} onPage={setPage} /></footer>
       )}
     </section>
   );
@@ -200,7 +153,7 @@ export default function AdminSchoolProfile({ school, onBack, canEdit, canViewJob
   useEffect(() => {
     let live = true;
     internalAdminService.getSchool(id).then(response => {
-      const data = schoolData(response);
+      const data = directoryData(response);
       if (live) setProfile({ ...school, ...data, ...data.school });
     }).catch(err => {
       if (live) setError(apiErrorMessage(err, 'Unable to load this school.'));
@@ -216,24 +169,25 @@ export default function AdminSchoolProfile({ school, onBack, canEdit, canViewJob
   const stats = { ...profile, ...profile?.stats };
   const jobs = profile?.recent_jobs || profile?.jobs || [];
   return (
-    <section className="ia-sch ia-sch-profile" aria-label="School profile">
-      <div className="ia-sch-crumb">
+    <section className="ia-dir ia-dir-profile" aria-label="School profile">
+      <div className="ia-dir-crumb">
         <button type="button" onClick={onBack}>Schools</button><ChevronRight size={14} aria-hidden="true" />{info.name}
       </div>
-      <div className="ia-sch-card ia-sch-hero">
+      <div className="ia-dir-card ia-dir-hero">
         <SchoolLogo src={info.logo} />
         <div>
-          <div className="ia-sch-name"><h1>{info.name}</h1><span className="ia-sch-badge" data-status={status}>{status}</span></div>
+          <div className="ia-dir-name"><h1>{info.name}</h1><span className="ia-dir-badge" data-status={status}>{status}</span></div>
           <p>{info.type} • {info.location}</p>
-          <small>Joined {schoolDate(joined)}</small>
+          <small>Joined {directoryDate(joined)}</small>
         </div>
         {profile && canEdit && ['Active', 'Suspended'].includes(status) && (
-          <SchoolStatus school={info} onChange={updateStatus} />
+          <AccountStatusAction entity="School" name={info.name} status={status}
+            update={payload => internalAdminService.updateSchoolStatus(id, payload)} onChange={updateStatus} />
         )}
       </div>
       {notice && <p role="status">{notice}</p>}
       {error ? (
-        <div className="ia-sch-message" role="alert">{error} <button type="button" onClick={() => {
+        <div className="ia-dir-message" role="alert">{error} <button type="button" onClick={() => {
           setError('');
           setAttempt(n => n + 1);
         }}>Try again</button></div>

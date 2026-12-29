@@ -9,6 +9,8 @@ import { internalAdminService } from '../services/internalAdminService';
 import InternalAdminSettings from './InternalAdminSettings';
 import AdminSchools from '../components/internalAdmin/AdminSchools';
 import AdminSchoolProfile from '../components/internalAdmin/AdminSchoolProfile';
+import AdminTeachers from '../components/internalAdmin/AdminTeachers';
+import AdminTeacherProfile from '../components/internalAdmin/AdminTeacherProfile';
 import ManagedRecruitmentPanel from '../components/ManagedRecruitmentPanel';
 import InternalRoleManager from '../components/InternalRoleManager';
 import { managedRecruitment } from '../services/managedRecruitmentService';
@@ -50,9 +52,6 @@ const navItems = [
 ];
 
 const JOBS_PER_PAGE = 5;
-const teacherFilters = ['All Teachers', 'Active', 'Suspended', 'Recently Joined'];
-const TEACHERS_PER_PAGE = 3;
-const TEACHER_SEARCH_PAGE_SIZE = 100;
 const AUDIT_LOG_PER_PAGE = 20;
 
 const roleIcons = {
@@ -101,36 +100,6 @@ const legacyInviteRoles = [
 
 const blankInvitation = { firstName: '', lastName: '', email: '', role: '', permissions: null };
 
-
-function TeacherProfileView({ teacher, applications = [], onBack, onStatusChange }) {
-  return (
-    <section className="internal-admin-teacher-profile-view">
-      <div className="internal-admin-teacher-breadcrumb">Teachers <span>›</span> {teacher.name}</div>
-      <section className="internal-admin-teacher-profile-header"><div className="internal-admin-teacher-avatar">{teacher.name.charAt(0)}</div><div><h2>{teacher.name}</h2><p>{teacher.title} • {teacher.subject}</p><small>{teacher.location}</small></div><span className={`internal-admin-school-status ${teacher.status.toLowerCase()}`}>{teacher.status}</span><button type="button" className="internal-admin-school-action" onClick={() => onStatusChange(teacher.user_id, teacher.status === 'Suspended' ? 'active' : 'suspended')}>{teacher.status === 'Suspended' ? 'Activate' : 'Suspend'}</button><button type="button" className="internal-admin-teacher-back" onClick={onBack}>Back to Teachers</button></section>
-      <div className="internal-admin-teacher-profile-grid">
-        <section className="internal-admin-school-profile-panel">
-          <h3>Professional Information</h3>
-          <p><strong>Primary Subject</strong>: {teacher.subject}</p>
-          <p><strong>Professional Title</strong>: {teacher.title}</p>
-          <p><strong>Date Joined</strong>: {teacher.joined}</p>
-        </section>
-        <section className="internal-admin-school-profile-panel">
-          <h3>Contact Information</h3>
-          <p><strong>Email</strong>: {teacher.contact}</p>
-          <p><strong>Location</strong>: {teacher.location}</p>
-          <p><strong>Profile Status</strong>: {teacher.status}</p>
-        </section>
-      </div>
-      <section className="internal-admin-school-profile-panel">
-        <div className="internal-admin-school-panel-heading">
-          <h3>Recent Applications</h3>
-          <button type="button" onClick={onBack}>Back to Teachers</button>
-        </div>
-        {applications.map((application) => <div className="internal-admin-teacher-application-row" key={application.application_id || application.id}><strong>{application.job_title || application.title || 'Application'}</strong><span>{application.school_name || application.school || 'Unknown school'}</span><span>{application.status || 'Unknown'}</span></div>)}
-      </section>
-    </section>
-  );
-}
 
 // Older servers enforce each module's permission on its own GET. A rejected
 // module must not discard the other authorized responses or reveal its tab.
@@ -227,9 +196,7 @@ export default function InternalAdminDashboard() {
   const [jobOrigin, setJobOrigin] = useState('jobs');
   const [schoolQuery, setSchoolQuery] = useState({ filter: 'All Schools', search: '', location: '', page: 1 });
   const [selectedSchool, setSelectedSchool] = useState(null);
-  const [activeTeacherFilter, setActiveTeacherFilter] = useState('All Teachers');
-  const [activeTeacherPage, setActiveTeacherPage] = useState(1);
-  const [teacherSearch, setTeacherSearch] = useState('');
+  const [teacherQuery, setTeacherQuery] = useState({ filter: 'All Teachers', search: '', page: 1 });
   const [selectedTeacher, setSelectedTeacher] = useState(null);
   const [adminRows, setAdminRows] = useState([]);
   const [invitationRows, setInvitationRows] = useState([]);
@@ -247,7 +214,6 @@ export default function InternalAdminDashboard() {
   const [addAdminStep, setAddAdminStep] = useState(1);
   const [addAdminForm, setAddAdminForm] = useState(blankInvitation);
   const [jobs, setJobs] = useState([]);
-  const [teachers, setTeachers] = useState([]);
   const [reports, setReports] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [settings, setSettings] = useState([]);
@@ -259,7 +225,7 @@ export default function InternalAdminDashboard() {
   const [auditSearch, setAuditSearch] = useState('');
   const [expandedAuditId, setExpandedAuditId] = useState(null);
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
-  const [pagination, setPagination] = useState({ jobs: {}, teachers: {}, admins: {} });
+  const [pagination, setPagination] = useState({ jobs: {}, admins: {} });
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -281,17 +247,6 @@ export default function InternalAdminDashboard() {
     status: job.status === 'draft' ? 'Pending Review' : displayStatus(job.status),
     submitted: job.submitted_at || job.created_at || 'Not available',
     updated: job.updated_at || 'Not available',
-  }), [displayStatus]);
-  const normalizeTeacher = useCallback((teacher = {}) => ({
-    ...teacher,
-    user_id: teacher.user_id || teacher.id,
-    name: teacher.full_name || teacher.name || 'Unnamed teacher',
-    title: teacher.professional_title || teacher.role_title || teacher.title || 'Teacher',
-    subject: teacher.primary_subject || teacher.subject || teacher.subject_area || 'Not provided',
-    location: teacher.location || [teacher.city, teacher.state].filter(Boolean).join(', ') || 'Not provided',
-    contact: teacher.email || teacher.contact || 'Not provided',
-    joined: teacher.joined_at || teacher.created_at || 'Not available',
-    status: displayStatus(teacher.status),
   }), [displayStatus]);
   const normalizeAdmin = useCallback((admin = {}) => ({
     ...admin,
@@ -328,7 +283,7 @@ export default function InternalAdminDashboard() {
         access.is_super_admin ? internalAdminService.getOverview() : null,
         access.legacy || can('jobs') ? internalAdminService.getJobs({ status: activeJobFilter === 'All' ? undefined : activeJobFilter.toLowerCase().replace(/ /g, '_'), page: activeJobPage, per_page: JOBS_PER_PAGE }) : null,
         access.legacy ? internalAdminService.getSchools({ page: 1, per_page: 1 }) : null,
-        access.legacy || can('users') ? internalAdminService.getTeachers({ status: activeTeacherFilter === 'All Teachers' ? undefined : activeTeacherFilter.toLowerCase().replace(/ /g, '_'), search: teacherSearch || undefined, page: activeTeacherPage, per_page: teacherSearch.trim() ? TEACHER_SEARCH_PAGE_SIZE : TEACHERS_PER_PAGE }) : null,
+        access.legacy ? internalAdminService.getTeachers({ page: 1, per_page: 1 }) : null,
         access.legacy || access.is_super_admin ? internalAdminService.getAdmins({ search: adminSearch || undefined, role: adminRoleFilter === 'All Roles' ? undefined : adminRoleFilter, status: adminStatusFilter === 'All Statuses' ? undefined : adminStatusFilter, page: adminPage, per_page: 10 }) : null,
         access.legacy || access.is_super_admin ? internalAdminService.getInvitations({ page: adminPage, per_page: 10 }) : null,
       ], access.legacy);
@@ -346,24 +301,22 @@ export default function InternalAdminDashboard() {
         }));
       }
       const jobsPayload = unwrap(jobsResponse);
-      const teachersPayload = unwrap(teachersResponse);
       const invitationsPayload = unwrap(invitationsResponse);
       if (overviewResponse) setOverview(unwrap(overviewResponse));
       setJobs(collection(jobsPayload, ['jobs', 'items']).map(normalizeJob));
-      setTeachers(collection(teachersPayload, ['teachers', 'items']).map(normalizeTeacher));
       const nextAdmins = collection(adminsPayload, ['admins', 'items']).map(normalizeAdmin);
       const nextInvitations = collection(invitationsPayload, ['invitations', 'items'])
         .filter(invitation => !invitation.status || invitation.status === 'pending')
         .map(normalizeInvitation);
       setInvitationRows(nextInvitations);
       setAdminRows([...nextInvitations, ...nextAdmins]);
-      setPagination({ jobs: pageData(jobsPayload), teachers: pageData(teachersPayload), admins: pageData(adminsPayload) });
+      setPagination({ jobs: pageData(jobsPayload), admins: pageData(adminsPayload) });
     } catch (error) {
       if (request === dashboardRequest.current) setLoadError(apiErrorMessage(error, 'Unable to load internal admin data.'));
     } finally {
       if (request === dashboardRequest.current) setIsLoading(false);
     }
-  }, [access, can, user?.user_id, activeJobFilter, activeJobPage, activeTeacherFilter, activeTeacherPage, teacherSearch, adminSearch, adminRoleFilter, adminStatusFilter, adminPage, normalizeJob, normalizeTeacher, normalizeAdmin]);
+  }, [access, can, user?.user_id, activeJobFilter, activeJobPage, adminSearch, adminRoleFilter, adminStatusFilter, adminPage, normalizeJob, normalizeAdmin]);
 
   useEffect(() => {
     loadDashboardData();
@@ -469,11 +422,6 @@ export default function InternalAdminDashboard() {
     }
   };
 
-  const updateTeacherStatus = (userId, status) => runAction(
-    () => internalAdminService.updateTeacherStatus(userId, { status, reason: `Status changed to ${status} by internal admin.` }),
-    `Teacher ${status === 'active' ? 'reactivated' : 'suspended'} successfully.`,
-  );
-
   const savePlatformSetting = async (key, value) => {
     setActionError('');
     try {
@@ -521,27 +469,6 @@ export default function InternalAdminDashboard() {
   };
 
   const activeTabLabel = visibleNav.find(([key]) => key === activeTab)?.[1] || 'Dashboard';
-  const teacherTotalPages = Number(pagination.teachers.last_page || 1);
-  // Older APIs paginate the teacher directory but ignore the search parameter.
-  const query = teacherSearch.trim().toLowerCase();
-  const visibleTeachers = query ? teachers.filter(teacher =>
-    [teacher.name, teacher.email, teacher.title, teacher.subject, teacher.location]
-      .some(value => String(value || '').toLowerCase().includes(query))
-  ) : teachers;
-  const teacherStart = teachers.length ? (activeTeacherPage - 1) * TEACHERS_PER_PAGE + 1 : 0;
-  const teacherCount = query
-    ? `${visibleTeachers.length} ${visibleTeachers.length === 1 ? 'match' : 'matches'} on page ${activeTeacherPage} of ${teacherTotalPages}`
-    : `Showing ${teacherStart} to ${teacherStart ? teacherStart + teachers.length - 1 : 0} of ${pagination.teachers.total ?? teachers.length} entries`;
-  const teacherPaginationPages = activeTeacherPage <= 3
-    ? [1, 2, 3].filter((page) => page <= teacherTotalPages)
-    : [...new Set([1, activeTeacherPage - 1, activeTeacherPage, Math.min(activeTeacherPage + 1, teacherTotalPages)])].sort((a, b) => a - b);
-  const teacherPaginationItems = teacherPaginationPages.reduce((items, page, index) => {
-    if (index > 0 && page - teacherPaginationPages[index - 1] > 1) items.push(`ellipsis-${page}`);
-    items.push(page);
-    return items;
-  }, []);
-  if (teacherPaginationPages[teacherPaginationPages.length - 1] < teacherTotalPages) teacherPaginationItems.push('ellipsis-end');
-
   const adminPageSize = 10;
   const filteredAdmins = adminRows;
   const pendingInvitationCount = invitationRows.length;
@@ -662,22 +589,6 @@ export default function InternalAdminDashboard() {
     }
   };
 
-  const openTeacherProfile = async (teacher) => {
-    try {
-      const [teacherResponse, applicationsResponse] = await Promise.all([
-        internalAdminService.getTeacher(teacher.user_id),
-        internalAdminService.getTeacherApplications(teacher.user_id, { page: 1, per_page: 10 }),
-      ]);
-      const detail = unwrap(teacherResponse);
-      const applicationsPayload = unwrap(applicationsResponse);
-      setSelectedTeacher({ ...teacher, ...normalizeTeacher(detail), applications: collection(applicationsPayload, ['applications', 'items']) });
-    } catch (error) {
-      setActionError(apiErrorMessage(error, 'Unable to load teacher details.'));
-      setSelectedTeacher(teacher);
-    }
-    setActiveTab('teacher-profile');
-  };
-
   return (
     <div className="internal-admin-shell">
       <AdminFrame
@@ -727,7 +638,13 @@ export default function InternalAdminDashboard() {
                 showMembership={!access.legacy && can('schools', 'edit')}
               />
             ) : activeTab === 'teacher-profile' && selectedTeacher ? (
-              <TeacherProfileView teacher={selectedTeacher} applications={selectedTeacher.applications} onBack={() => { setSelectedTeacher(null); setActiveTab('teachers'); }} onStatusChange={updateTeacherStatus} />
+              <AdminTeacherProfile
+                key={selectedTeacher.id}
+                teacher={selectedTeacher}
+                onBack={() => { setSelectedTeacher(null); setActiveTab('teachers'); }}
+                canEdit={access.legacy || can('users', 'edit')}
+                canViewApplications={access.legacy || can('applications')}
+              />
             ) : activeTab === 'overview' ? (
               <AdminOverview overview={overview} canViewJobs={canTab('jobs')} onJobs={showJobs} onReview={openJobReview} />
             ) : activeTab === 'jobs' ? (
@@ -752,10 +669,12 @@ export default function InternalAdminDashboard() {
                 onDashboard={canTab('overview') ? () => setActiveTab('overview') : undefined}
               />
             ) : activeTab === 'teachers' ? (
-              <section className="internal-admin-teachers-view">
-                <div className="internal-admin-teachers-toolbar"><label className="internal-admin-teacher-search"><FiUsers size={17} /><input value={teacherSearch} onChange={(event) => { setTeacherSearch(event.target.value); setActiveTeacherPage(1); }} placeholder="Search by name, email, subject or location..." aria-label="Search teachers" /></label><div className="internal-admin-school-filters" role="tablist" aria-label="Filter teachers">{teacherFilters.map((filter) => <button key={filter} type="button" role="tab" aria-selected={activeTeacherFilter === filter} className={activeTeacherFilter === filter ? 'is-active' : ''} onClick={() => { setActiveTeacherFilter(filter); setActiveTeacherPage(1); }}>{filter}</button>)}</div></div>
-                <div className="internal-admin-schools-table-wrap internal-admin-teachers-table-wrap"><div className="internal-admin-teachers-table"><div className="internal-admin-teachers-row internal-admin-schools-heading"><span>Teacher</span><span>Professional Title</span><span>Primary Subject</span><span>Location</span><span>Contact</span><span>Date Joined</span><span>Status</span><span>Action</span></div>{visibleTeachers.length > 0 ? visibleTeachers.map((teacher) => <div className="internal-admin-teachers-row" key={teacher.user_id || teacher.email}><strong><span className="internal-admin-teacher-mini-avatar">{teacher.name.charAt(0)}</span>{teacher.name}</strong><span>{teacher.title}</span><span>{teacher.subject}</span><span>{teacher.location}</span><span>{teacher.contact}</span><span>{teacher.joined}</span><span><span className={`internal-admin-school-status ${teacher.status.toLowerCase()}`}>{teacher.status}</span></span><button type="button" className="internal-admin-school-action" onClick={() => openTeacherProfile(teacher)}>View<br />Profile ›</button></div>) : <div className="internal-admin-schools-empty">No matching teachers on this page.</div>}</div><footer className="internal-admin-schools-footer"><span>{teacherCount}</span><div className="internal-admin-school-pagination" aria-label="Teacher pages"><button type="button" aria-label="Previous teacher page" disabled={activeTeacherPage === 1} onClick={() => setActiveTeacherPage((page) => Math.max(1, page - 1))}>‹</button>{teacherPaginationItems.map((item) => item.toString().startsWith('ellipsis') ? <span key={item}>...</span> : <button key={item} type="button" className={activeTeacherPage === item ? 'is-active' : ''} onClick={() => setActiveTeacherPage(item)}>{item}</button>)}<button type="button" aria-label="Next teacher page" disabled={activeTeacherPage >= teacherTotalPages} onClick={() => setActiveTeacherPage((page) => Math.min(teacherTotalPages, page + 1))}>›</button></div></footer></div>
-              </section>
+              <AdminTeachers
+                query={teacherQuery}
+                setQuery={setTeacherQuery}
+                onOpen={teacher => { setSelectedTeacher(teacher); setActiveTab('teacher-profile'); }}
+                onDashboard={canTab('overview') ? () => setActiveTab('overview') : undefined}
+              />
             ) : activeTab === 'add-admin' ? (
               <section className="internal-admin-add-admin-flow">
                 <div className="internal-admin-add-admin-breadcrumb">Admin Management <span>›</span> Add New Administrator</div>
@@ -3980,155 +3899,9 @@ export default function InternalAdminDashboard() {
           font-size: 12px;
         }
 
-        .internal-admin-school-filters {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-        }
-
-        .internal-admin-school-filters button {
-          min-height: 31px;
-          padding: 6px 15px;
-          border: 1px solid #cbd4ce;
-          border-radius: 16px;
-          background: #ffffff;
-          color: #536058;
-          font-size: 11px;
-          cursor: pointer;
-        }
-
-        .internal-admin-school-filters button.is-active {
-          border-color: #075b2b;
-          background: #006044;
-          color: #ffffff;
-        }
-
-        .internal-admin-schools-table-wrap {
-          margin-top: 22px;
-          overflow: hidden;
-          border: 1px solid #d2d8d4;
-          border-radius: 10px;
-          background: #ffffff;
-          box-shadow: 0 2px 5px rgba(34, 49, 39, 0.05);
-        }
-
-        .internal-admin-schools-heading {
-          min-height: 58px;
-          background: #f4f4f3;
-          border-bottom: 1px solid #d2d8d4;
-          color: #435047;
-          font-size: 11px;
-          font-weight: 700;
-          letter-spacing: .04em;
-          text-transform: uppercase;
-        }
-
-        .internal-admin-school-status {
-          display: inline-flex;
-          padding: 4px 10px;
-          border-radius: 12px;
-          font-size: 11px;
-        }
-
-        .internal-admin-school-status.active {
-          background: #d5f2d3;
-          color: #2b9b4b;
-        }
-
-        .internal-admin-school-status.suspended {
-          background: #ffdcd8;
-          color: #ef675d;
-        }
-
-        .internal-admin-school-action {
-          border: none;
-          background: transparent;
-          color: #006044;
-          font-size: 12px;
-          line-height: 1.2;
-          cursor: pointer;
-        }
-
-        .internal-admin-schools-empty {
-          padding: 30px;
-          color: #68706c;
-          text-align: center;
-        }
-
-        .internal-admin-schools-footer {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          min-height: 54px;
-          padding: 9px 22px;
-          color: #536058;
-          font-size: 12px;
-        }
-
-        .internal-admin-school-pagination {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-        }
-
-        .internal-admin-school-pagination button {
-          display: grid;
-          width: 27px;
-          height: 27px;
-          place-items: center;
-          border: none;
-          border-radius: 5px;
-          background: transparent;
-          color: #526158;
-          cursor: pointer;
-        }
-
-        .internal-admin-school-pagination button.is-active {
-          background: #e5efea;
-          color: #006044;
-        }
-
-        .internal-admin-school-pagination button:disabled {
-          cursor: default;
-          opacity: .4;
-        }
-
-        .internal-admin-school-panel-heading { display: flex; align-items: center; }
         .internal-admin-school-suspend-button { padding: 9px 17px; border: 1px solid #ee827a; border-radius: 4px; background: #fff; color: #d7584f; font-size: 11px; font-weight: 700; cursor: pointer; }
         .internal-admin-school-profile-panel { margin-bottom: 16px; padding: 16px; border: 1px solid #d5ddd8; border-radius: 8px; background: #fff; }
         .internal-admin-school-profile-panel h3 { margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid #dce2dd; color: #33423a; font-size: 14px; }
-        .internal-admin-school-panel-heading { justify-content: space-between; }
-        .internal-admin-school-panel-heading h3 { flex: 1; }
-        .internal-admin-school-panel-heading button { border: none; background: transparent; color: #006044; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .internal-admin-teachers-view { min-width: 0; }
-        .internal-admin-teachers-toolbar { display: flex; align-items: center; gap: 14px; padding: 15px; border: 1px solid #d1dbd4; border-radius: 9px; background: #fff; }
-        .internal-admin-teacher-search { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 230px; height: 43px; padding: 0 11px; border: 1px solid #c8d3cc; border-radius: 7px; color: #52635a; }
-        .internal-admin-teacher-search input { width: 100%; border: 0; outline: 0; background: transparent; color: #52635a; font: inherit; font-size: 13px; }
-        .internal-admin-teacher-search input::placeholder { color: #84918a; }
-        .internal-admin-teachers-toolbar .internal-admin-school-filters { flex-wrap: nowrap; }
-        .internal-admin-teachers-table-wrap { margin-top: 22px; }
-        .internal-admin-teachers-table { overflow: visible; }
-        .internal-admin-teachers-row { display: grid; grid-template-columns: 1.15fr 1fr 1fr .9fr 1.25fr .75fr .72fr .7fr; min-width: 0; align-items: center; gap: 10px; padding: 14px 20px; color: #536058; font-size: 12px; line-height: 1.35; }
-        .internal-admin-teachers-row:not(.internal-admin-schools-heading) { min-height: 78px; border-bottom: 1px solid #d2d8d4; }
-        .internal-admin-teachers-row > * { min-width: 0; overflow-wrap: anywhere; }
-        .internal-admin-teachers-row strong { display: flex; align-items: center; gap: 9px; color: #182c40; font-size: 13px; }
-        .internal-admin-teacher-mini-avatar { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid #c4d1d0; border-radius: 50%; background: #e4f0f4; color: #3e7182; font-size: 14px; }
-        .internal-admin-teacher-profile-view { min-width: 0; color: #4d5c54; }
-        .internal-admin-teacher-breadcrumb { margin-bottom: 16px; color: #66736b; font-size: 11px; }
-        .internal-admin-teacher-breadcrumb span { margin: 0 5px; color: #9ca69f; }
-        .internal-admin-teacher-profile-header { display: flex; align-items: center; gap: 14px; padding: 17px; border: 1px solid #d5ddd8; border-radius: 8px; background: #fff; }
-        .internal-admin-teacher-avatar { display: grid; width: 64px; height: 64px; place-items: center; border-radius: 50%; background: #e5f0f5; color: #3e7182; font-size: 24px; font-weight: 700; }
-        .internal-admin-teacher-profile-header h2 { margin: 0; color: #182c40; font-size: 22px; }
-        .internal-admin-teacher-profile-header p { margin: 4px 0; font-size: 11px; }
-        .internal-admin-teacher-profile-header small { color: #7b8780; font-size: 10px; }
-        .internal-admin-teacher-profile-header .internal-admin-school-status { margin-left: auto; }
-        .internal-admin-teacher-back { padding: 8px 12px; border: 1px solid #cbd8d0; border-radius: 5px; background: #fff; color: #006044; font-size: 11px; cursor: pointer; }
-        .internal-admin-teacher-profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
-        .internal-admin-teacher-profile-grid p { display: flex; flex-direction: column; gap: 5px; margin: 13px 0; color: #59665f; font-size: 11px; }
-        .internal-admin-teacher-profile-grid p strong { color: #69756e; font-size: 9px; }
-        .internal-admin-teacher-application-row { display: grid; grid-template-columns: 1fr 1fr 90px; gap: 12px; padding: 11px 0; border-bottom: 1px solid #e0e4e1; color: #59665f; font-size: 11px; }
-        .internal-admin-teacher-application-row strong { color: #425149; font-weight: 600; }
-
         .internal-admin-panel {
           padding: 0 16px 12px;
           background: #ffffff;
@@ -4211,29 +3984,6 @@ export default function InternalAdminDashboard() {
             grid-template-columns: 1fr;
             gap: 10px;
             padding: 14px 0 18px;
-          }
-
-          .internal-admin-school-filters {
-            width: 100%;
-            overflow-x: auto;
-            flex-wrap: nowrap;
-            padding-bottom: 2px;
-          }
-
-          .internal-admin-school-filters button {
-            flex: 0 0 auto;
-          }
-
-          .internal-admin-teachers-toolbar { align-items: stretch; flex-direction: column; }
-          .internal-admin-teachers-toolbar .internal-admin-school-filters { overflow-x: auto; }
-          .internal-admin-teacher-profile-header { align-items: flex-start; flex-wrap: wrap; }
-          .internal-admin-teacher-profile-header .internal-admin-school-status { margin-left: 0; }
-          .internal-admin-teacher-profile-grid { grid-template-columns: 1fr; }
-
-          .internal-admin-schools-footer {
-            align-items: flex-start;
-            flex-direction: column;
-            gap: 8px;
           }
 
           .internal-admin-add-admin-header-row { align-items: flex-start; flex-direction: column; }

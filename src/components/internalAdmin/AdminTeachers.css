@@ -1,0 +1,109 @@
+.ia-teachers .ia-dir-toolbar { gap: 14px; }
+.ia-teacher-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 356px);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  color: var(--muted);
+}
+.ia-teacher-search:focus-within { outline: 2px solid var(--green); outline-offset: 1px; }
+.ia-teacher-search svg { flex: none; }
+.ia-teacher-search input[type=search] {
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: none;
+  color: var(--ink);
+  font-size: 14px;
+}
+.ia-teacher-search input::placeholder { color: #68746e; }
+.ia-teacher-avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #e4f4ea;
+  color: #085433;
+  font-size: 14px;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+.ia-teacher-avatar img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.ia-teachers tbody th div { letter-spacing: .01em; }
+.ia-teachers tbody th small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.ia-teachers .ia-dir-badge { max-width: 100%; white-space: normal; }
+.ia-teacher-profile .ia-teacher-avatar { width: 88px; height: 88px; font-size: 28px; }
+.ia-teacher-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.ia-teacher-info dl { margin-top: 20px; display: grid; gap: 20px; }
+.ia-teacher-info dt { font-size: 14px; font-weight: 600; color: var(--muted); }
+.ia-teacher-info dd { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.ia-teacher-info dd svg { flex: none; color: var(--muted); }
+.ia-teacher-info a, .ia-teacher-back { color: var(--green); }
+.ia-teacher-info a:hover, .ia-teacher-back:hover { text-decoration: underline; }
+.ia-teacher-back { display: flex; align-items: center; gap: 8px; justify-self: start; min-height: 40px; font-size: 14px; font-weight: 600; }
+.ia-teacher-applications { overflow: hidden; }
+.ia-teacher-profile .ia-teacher-applications { padding: 0; }
+.ia-teacher-applications h2 { padding: 20px 24px; }
+.ia-teacher-applications table { table-layout: fixed; }
+.ia-teacher-applications th, .ia-teacher-applications td { padding-inline: 24px; }
+.ia-teacher-applications thead { background: #eff4ff; border-top: 1px solid var(--line); }
+.ia-teacher-applications thead th { padding-block: 10px; font-weight: 500; }
+.ia-teacher-applications tbody th { color: var(--ink); font-size: 15px; font-weight: 500; }
+.ia-teacher-applications .ia-dir-badge { white-space: normal; }
+.ia-teacher-applications .ia-dir-badge:is([data-status="Shortlisted"], [data-status="Hired"], [data-status="Accepted"]) {
+  background: #e0f6e8;
+  color: #006532;
+}
+.ia-teacher-applications .ia-dir-badge:is([data-status="Pending"], [data-status="Under Review"]) {
+  background: #fff4c9;
+  color: #83540b;
+}
+
+@container (min-width: 741px) {
+  .ia-teachers .ia-dir-results th:first-child { width: 24%; padding-left: 2.2%; }
+  .ia-teachers .ia-dir-results th:nth-child(2) { width: 13%; }
+  .ia-teachers .ia-dir-results th:nth-child(3) { width: 11%; }
+  .ia-teachers .ia-dir-results th:nth-child(4) { width: 22%; }
+  .ia-teachers .ia-dir-results th:nth-child(5) { width: 10%; }
+  .ia-teachers .ia-dir-results th:nth-child(6) { width: 11%; }
+  .ia-teachers .ia-dir-results :is(th, td):nth-child(7) { padding-inline: 4px 12px; }
+  .ia-teachers .ia-dir-results tbody tr { height: 88px; }
+  .ia-teacher-applications th:nth-child(1), .ia-teacher-applications th:nth-child(2) { width: 30%; }
+}
+@container (max-width: 850px) {
+  .ia-teacher-search { width: 100%; }
+  .ia-teacher-applications th, .ia-teacher-applications td { padding-inline: 14px; }
+}
+@container (max-width: 740px) {
+  .ia-teacher-profile .ia-teacher-avatar { width: 64px; height: 64px; font-size: 21px; }
+  .ia-teacher-info { grid-template-columns: minmax(0, 1fr); }
+  .ia-teacher-applications table, .ia-teacher-applications tbody { display: block; }
+  .ia-teacher-applications thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ia-teacher-applications h2 { padding: 16px; }
+  .ia-teacher-applications tr { display: grid; gap: 10px; padding: 16px; }
+  .ia-teacher-applications tr th, .ia-teacher-applications tr td { padding: 0; }
+  .ia-teacher-applications td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: right; }
+}
+@container (max-width: 540px) {
+  .ia-teacher-info .ia-dir-card { padding: 16px; }
+  .ia-teacher-info, .ia-teacher-info dl { gap: 16px; }
+  .ia-teacher-search { padding-inline: 10px; gap: 6px; }
+  .ia-teacher-search input[type=search] { font-size: 16px; }
+  .ia-teacher-search input::placeholder { font-size: 13px; }
+}

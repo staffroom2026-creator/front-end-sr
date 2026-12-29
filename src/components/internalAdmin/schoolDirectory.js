@@ -1,30 +1,6 @@
-import { API_ORIGIN, getApiData } from '../../services/api';
+import { API_ORIGIN } from '../../services/api';
 import { internalAdminService } from '../../services/internalAdminService';
-
-export const pageSize = 3;
-const dateFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC',
-});
-
-// Use the date recorded by the API without shifting it across time zones.
-function calendarDate(value) {
-  return new Date(String(value).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || value);
-}
-
-export function schoolDate(value) {
-  if (!value) return '—';
-  const date = calendarDate(value);
-  return Number.isNaN(date.getTime()) ? String(value) : dateFormatter.format(date);
-}
-
-export function schoolData(response) {
-  if (response.data?.success === false) throw new Error(response.data.message || 'Unable to load school data.');
-  return getApiData(response);
-}
-
-export function displayLabel(value) {
-  return String(value || '').replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
-}
+import { directoryData, displayLabel, pageSize, recentWindow } from './directory';
 
 export function schoolFields(school) {
   const { state, country, address } = school;
@@ -47,7 +23,7 @@ export function schoolFields(school) {
 }
 
 async function loadPage(params) {
-  const data = schoolData(await internalAdminService.getSchools(params));
+  const data = directoryData(await internalAdminService.getSchools(params));
   const rows = Array.isArray(data) ? data : data.schools || data.items || [];
   const total = Number(data.pagination?.total ?? data.total ?? rows.length);
   const pages = Math.max(1, Number(data.pagination?.last_page || Math.ceil(total / params.per_page)));
@@ -61,20 +37,12 @@ export async function loadDirectory({ filter, search, location, page }, isCurren
   }
 
   // Both school endpoints return newest profiles first and only filter by account status.
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const cutoff = new Date(today);
-  cutoff.setUTCDate(today.getUTCDate() - 29);
-  const joinedAt = school => calendarDate(school.joined_at || school.created_at);
+  const range = recentWindow();
   const recent = [];
   for (let index = 1; isCurrent(); index++) {
     const { rows, pages } = await loadPage({ ...params, page: index, per_page: 100 });
-    recent.push(...rows.filter(school => {
-      const joined = joinedAt(school);
-      return joined >= cutoff && joined <= today;
-    }));
-    const lastCreated = rows.at(-1)?.created_at;
-    if (index >= pages || !rows.length || (lastCreated && calendarDate(lastCreated) < cutoff)) break;
+    recent.push(...rows.filter(school => range.includes(school.joined_at || school.created_at)));
+    if (index >= pages || !rows.length || range.before(rows.at(-1).created_at)) break;
   }
   recent.sort((a, b) => new Date(b.joined_at || b.created_at) - new Date(a.joined_at || a.created_at));
   return { rows: recent, total: recent.length, pages: Math.max(1, Math.ceil(recent.length / pageSize)) };
