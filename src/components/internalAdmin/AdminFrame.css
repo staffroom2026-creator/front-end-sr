@@ -1,5 +1,4 @@
 .internal-admin-shell {
-  --ia-width: 1440px;
   --ia-nav: 256px;
   --ia-top: 75px;
   --ia-navy: #292943;
@@ -10,9 +9,7 @@
 }
 
 .internal-admin-frame {
-  max-width: var(--ia-width);
   min-height: 100dvh;
-  margin: auto;
   padding-top: var(--ia-top);
 }
 
@@ -25,12 +22,10 @@
 }
 
 .ia-topbar {
-  max-width: var(--ia-width);
   height: var(--ia-top);
   display: flex;
   align-items: center;
   padding: 0 24px;
-  margin: auto;
   gap: 12px;
 }
 
@@ -73,6 +68,7 @@
   position: fixed;
   top: var(--ia-top);
   bottom: 0;
+  left: 0;
   width: var(--ia-nav);
   padding: 20px 14px 18px;
   display: flex;

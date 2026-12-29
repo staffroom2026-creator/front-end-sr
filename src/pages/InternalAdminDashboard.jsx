@@ -121,6 +121,9 @@ async function readSections(requests, legacy) {
 }
 
 const detailTabs = { 'job-review': 'jobs', 'school-profile': 'verification', 'teacher-profile': 'teachers' };
+const adminRowKey = admin => admin.invitation_id != null
+  ? `invitation-${admin.invitation_id}`
+  : `admin-${admin.admin_id ?? admin.email}`;
 
 export default function InternalAdminDashboard() {
   const { user, logout } = useAuth();
@@ -205,6 +208,7 @@ export default function InternalAdminDashboard() {
   const [adminStatusFilter, setAdminStatusFilter] = useState('All Statuses');
   const [adminTimeFilter, setAdminTimeFilter] = useState('Any time');
   const [adminPage, setAdminPage] = useState(1);
+  const [checkedAdmins, setCheckedAdmins] = useState([]);
   const [selectedAdmin, setSelectedAdmin] = useState(null);
   const [adminInviteSuccess, setAdminInviteSuccess] = useState(null);
   const [isSendingAdminInvite, setIsSendingAdminInvite] = useState(false);
@@ -213,6 +217,15 @@ export default function InternalAdminDashboard() {
   const [isInviteSuccessClosing, setIsInviteSuccessClosing] = useState(false);
   const [addAdminStep, setAddAdminStep] = useState(1);
   const [addAdminForm, setAddAdminForm] = useState(blankInvitation);
+  const addAdminHeading = useRef(null);
+
+  useEffect(() => {
+    if (activeTab === 'add-admin') {
+      window.scrollTo(0, 0);
+      addAdminHeading.current?.focus({ preventScroll: true });
+    }
+  }, [activeTab, addAdminStep]);
+
   const [jobs, setJobs] = useState([]);
   const [reports, setReports] = useState([]);
   const [notifications, setNotifications] = useState([]);
@@ -540,6 +553,7 @@ export default function InternalAdminDashboard() {
     return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   };
   const visibleAdmins = adminRows;
+  const checkedCount = visibleAdmins.filter(admin => checkedAdmins.includes(adminRowKey(admin))).length;
   const hasUnread = notifications.some(item => !Number(item.is_read) && !item.read_at);
   const hasReports = Number(overview.quick_stats?.new_reports) > 0 || reports.some(report => report.status === 'new');
 
@@ -676,7 +690,7 @@ export default function InternalAdminDashboard() {
                 onDashboard={canTab('overview') ? () => setActiveTab('overview') : undefined}
               />
             ) : activeTab === 'add-admin' ? (
-              <section className="internal-admin-add-admin-flow">
+              <section className="internal-admin-add-admin-flow" data-step={addAdminStep}>
                 <div className="internal-admin-add-admin-breadcrumb">Admin Management <span>›</span> Add New Administrator</div>
 
                 <div className="internal-admin-add-admin-header-row">
@@ -693,7 +707,7 @@ export default function InternalAdminDashboard() {
 
                 <div className="internal-admin-add-admin-steps">
                   {[1, 2, 3].map((step) => (
-                    <div key={step} className={`internal-admin-add-admin-step ${addAdminStep === step ? 'is-active' : ''} ${addAdminStep > step ? 'is-done' : ''}`}>
+                    <div key={step} aria-current={addAdminStep === step ? 'step' : undefined} className={`internal-admin-add-admin-step ${addAdminStep === step ? 'is-active' : ''} ${addAdminStep > step ? 'is-done' : ''}`}>
                       <span className="internal-admin-add-admin-step-number">{addAdminStep > step ? <FiCheck size={15} /> : step}</span>
                       <div className="internal-admin-add-admin-step-copy">
                         <strong>{step === 1 ? 'Admin Details' : step === 2 ? 'Role & Permissions' : 'Review & Send'}</strong>
@@ -708,7 +722,7 @@ export default function InternalAdminDashboard() {
                   {addAdminStep === 1 ? (
                     <>
                       <div className="internal-admin-add-admin-card-label">STEP 01 OF 03</div>
-                      <h2>Admin Details</h2>
+                      <h2 ref={addAdminHeading} tabIndex={-1}>Admin Details</h2>
                       <p className="internal-admin-add-admin-card-description">Enter the administrator’s basic information. They will receive an email invitation to activate their account.</p>
 
                       <div className="internal-admin-add-admin-field-group">
@@ -754,7 +768,7 @@ export default function InternalAdminDashboard() {
                   ) : addAdminStep === 2 ? (
                     <>
                       <div className="internal-admin-add-admin-card-label">STEP 02 OF 03</div>
-                      <h2>Role &amp; Permissions</h2>
+                      <h2 ref={addAdminHeading} tabIndex={-1}>Role &amp; Permissions</h2>
                       <p className="internal-admin-add-admin-card-description">
                         {access.legacy ? 'Choose a role and review its fixed permissions.' : 'Choose a role and the actions this administrator can access.'}
                       </p>
@@ -831,7 +845,7 @@ export default function InternalAdminDashboard() {
                   ) : (
                     <>
                       <div className="internal-admin-add-admin-card-label">STEP 03 OF 03</div>
-                      <h2>Review &amp; Send Invitation</h2>
+                      <h2 ref={addAdminHeading} tabIndex={-1}>Review &amp; Send Invitation</h2>
                       <p className="internal-admin-add-admin-card-description">Review the administrator’s details, role and access before sending the invitation.</p>
 
                       <div className="internal-admin-review-summary-card">
@@ -1032,12 +1046,16 @@ export default function InternalAdminDashboard() {
                     <button
                       key={chip}
                       type="button"
-                      className={`internal-admin-admin-chip ${chip === 'All Admins' ? 'selected' : ''}`}
+                      aria-pressed={chip === 'All Admins' ? adminStatusFilter !== 'Pending'
+                        : chip === 'Pending Invitations' ? adminStatusFilter === 'Pending' : undefined}
+                      className="internal-admin-admin-chip"
                       onClick={() => {
                         if (chip === 'Pending Invitations') {
                           setAdminStatusFilter('Pending');
+                          setAdminPage(1);
                         } else if (chip === 'All Admins') {
                           setAdminStatusFilter('All Statuses');
+                          setAdminPage(1);
                         } else if (chip==='Roles & Permissions') {setActiveTab('role-management');} else if (chip==='Audit Log') {setActiveTab('audit-log');}
                       }}
                     >
@@ -1048,19 +1066,19 @@ export default function InternalAdminDashboard() {
 
                 <div className="internal-admin-admin-controls">
                   <label className="internal-admin-admin-search">
-                    <FiUser size={14} />
+                    <FiSearch size={16} />
                     <input
                       value={adminSearch}
                       onChange={(event) => {
                         setAdminSearch(event.target.value);
                         setAdminPage(1);
                       }}
-                      placeholder="Filter by admin name, email, or role..."
+                      placeholder="Search name, email or role"
                       aria-label="Filter admins"
                     />
                   </label>
 
-                  <select value={adminRoleFilter} onChange={(event) => {
+                  <select aria-label="Filter by role" value={adminRoleFilter} onChange={(event) => {
                     setAdminRoleFilter(event.target.value);
                     setAdminPage(1);
                   }}>
@@ -1071,7 +1089,7 @@ export default function InternalAdminDashboard() {
                     <option>Operations Admin</option>
                   </select>
 
-                  <select value={adminStatusFilter} onChange={(event) => {
+                  <select aria-label="Filter by status" value={adminStatusFilter} onChange={(event) => {
                     setAdminStatusFilter(event.target.value);
                     setAdminPage(1);
                   }}>
@@ -1081,7 +1099,7 @@ export default function InternalAdminDashboard() {
                     <option>Pending</option>
                   </select>
 
-                  <select value={adminTimeFilter} onChange={(event) => {
+                  <select aria-label="Filter by time" value={adminTimeFilter} onChange={(event) => {
                     setAdminTimeFilter(event.target.value);
                     setAdminPage(1);
                   }}>
@@ -1104,7 +1122,17 @@ export default function InternalAdminDashboard() {
                 <div className="internal-admin-admin-table-wrap">
                   <div className="internal-admin-admin-table" role="table" aria-label="Admin management table">
                     <div className="internal-admin-admin-row internal-admin-admin-header-row-table" role="row">
-                      <span className="internal-admin-admin-check"><input type="checkbox" aria-label="Select all admins" /></span>
+                      <span role="columnheader" className="internal-admin-admin-check">
+                        <label>
+                          <input type="checkbox" aria-label="Select all admins on this page"
+                            disabled={!visibleAdmins.length}
+                            ref={input => { if (input) input.indeterminate = checkedCount > 0 && checkedCount < visibleAdmins.length; }}
+                            checked={checkedCount > 0 && checkedCount === visibleAdmins.length}
+                            onChange={event => setCheckedAdmins(event.target.checked ? visibleAdmins.map(adminRowKey) : [])}
+                          />
+                          <span className="internal-admin-admin-mobile-label">Select all on this page</span>
+                        </label>
+                      </span>
                       <span role="columnheader">Admin</span>
                       <span role="columnheader">Role</span>
                       <span role="columnheader">Assigned role</span>
@@ -1115,8 +1143,19 @@ export default function InternalAdminDashboard() {
                     </div>
 
                     {visibleAdmins.length > 0 ? visibleAdmins.map((admin) => (
-                      <div className="internal-admin-admin-row" role="row" key={`${admin.email}-${admin.name}`}>
-                        <span className="internal-admin-admin-check"><input type="checkbox" aria-label={`Select ${admin.name}`} /></span>
+                      <div className="internal-admin-admin-row" role="row" key={adminRowKey(admin)}>
+                        <span className="internal-admin-admin-check" role="cell">
+                          <label>
+                            <input type="checkbox" aria-label={`Select ${admin.name}`}
+                              checked={checkedAdmins.includes(adminRowKey(admin))}
+                              onChange={event => {
+                                const key = adminRowKey(admin);
+                                const checked = event.target.checked;
+                                setCheckedAdmins(current => checked ? [...current, key] : current.filter(id => id !== key));
+                              }}
+                            />
+                          </label>
+                        </span>
 
                         <div className="internal-admin-admin-user" role="cell">
                           <div className="internal-admin-admin-avatar">{admin.name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</div>
@@ -1130,8 +1169,11 @@ export default function InternalAdminDashboard() {
                           {React.createElement(roleIcons[admin.role] || FiUser, { size: 11 })}
                           {admin.role}
                         </span>
-                        <span role="cell">{admin.access}</span>
-                        <span role="cell">
+                        <span className="internal-admin-admin-assigned" role="cell">
+                          <span className="internal-admin-admin-mobile-label" aria-hidden="true">Assigned role</span>
+                          {admin.access}
+                        </span>
+                        <span className="internal-admin-admin-status-cell" role="cell">
                           {admin.status === 'Pending' ? (
                             <span className="internal-admin-admin-status pending internal-admin-admin-status-invitation" aria-label="Pending invitation status">
                               <span className="internal-admin-admin-status-icon" aria-hidden="true"><FiMail size={10} /></span>
@@ -1147,8 +1189,14 @@ export default function InternalAdminDashboard() {
                             </span>
                           )}
                         </span>
-                        <span role="cell">{admin.lastActive}</span>
-                        <span role="cell">{admin.created}</span>
+                        <span role="cell">
+                          <span className="internal-admin-admin-mobile-label" aria-hidden="true">Last active</span>
+                          {admin.lastActive}
+                        </span>
+                        <span role="cell">
+                          <span className="internal-admin-admin-mobile-label" aria-hidden="true">Created</span>
+                          {admin.created}
+                        </span>
                         <div className="internal-admin-admin-actions" role="cell">
                           {access.legacy ? (
                             <button type="button" onClick={() => setSelectedAdmin(admin)}>View</button>
@@ -1187,7 +1235,7 @@ export default function InternalAdminDashboard() {
                 </div>
 
                 {selectedAdmin && (
-                  <div className="internal-admin-admin-detail-panel" role="dialog" aria-live="polite">
+                  <div className="internal-admin-admin-detail-panel" role="dialog" aria-label="Administrator details" aria-live="polite">
                     <div className="internal-admin-admin-detail-header">
                       <div>
                         <strong>{selectedAdmin.name}</strong>
@@ -3058,7 +3106,7 @@ export default function InternalAdminDashboard() {
         .internal-admin-add-admin-step-number { width: 30px; height: 30px; background: #f0f2f1; }
         .internal-admin-add-admin-step-copy strong { font-size: 13px; }
         .internal-admin-add-admin-step-copy small { font-size: 11px; }
-        .internal-admin-add-admin-step-line { right: -4px; width: calc(100% - 2px); z-index: -1; }
+        .internal-admin-add-admin-step-line { right: 0; width: calc(100% - 2px); z-index: -1; }
 
         .internal-admin-add-admin-card {
           gap: 10px;
@@ -3301,8 +3349,10 @@ export default function InternalAdminDashboard() {
           flex-direction: column;
           align-items: center;
           width: min(480px, 100%);
-          max-height: calc(100vh - 40px);
+          max-height: calc(100dvh - 40px);
           overflow: auto;
+          overflow-wrap: anywhere;
+          overscroll-behavior: contain;
           padding: 32px 30px 26px;
           border: 1px solid #eef0ee;
           border-radius: 16px;
@@ -3326,6 +3376,7 @@ export default function InternalAdminDashboard() {
         }
 
         .internal-admin-admin-success-icon > svg:last-child { position: absolute; right: 5px; bottom: 8px; display: grid; place-items: center; padding: 2px; border-radius: 50%; background: #16843d; color: #ffffff; }
+        .internal-admin-admin-success-modal > * { flex-shrink: 0; }
         .internal-admin-admin-success-modal h2 { margin: 0; color: #303632; font-size: 21px; letter-spacing: -0.02em; }
         .internal-admin-admin-success-copy { max-width: 380px; margin: 10px 0 18px; color: #606a64; font-size: 12px; line-height: 1.6; }
         .internal-admin-admin-success-copy strong { color: #29332d; }
@@ -3348,6 +3399,13 @@ export default function InternalAdminDashboard() {
           padding: 16px 0 0;
           color: #1e2d2a;
         }
+
+        .internal-admin-admin-management-view,
+        .internal-admin-add-admin-flow {
+          container: admin-panel / inline-size;
+        }
+
+        .internal-admin-admin-mobile-label { display: none; }
 
         .internal-admin-admin-breadcrumb {
           color: #6f7b74;
@@ -3396,7 +3454,7 @@ export default function InternalAdminDashboard() {
 
         .internal-admin-admin-stat-grid {
           display: grid;
-          grid-template-columns: repeat(3, minmax(180px, 1fr));
+          grid-template-columns: repeat(3, minmax(0, 1fr));
           gap: 16px;
           max-width: 100%;
         }
@@ -3498,7 +3556,7 @@ export default function InternalAdminDashboard() {
           cursor: pointer;
         }
 
-        .internal-admin-admin-chip.selected {
+        .internal-admin-admin-chip[aria-pressed="true"] {
           border-color: #dfe5e0;
           background: #e8efe9;
           color: #1b4034;
@@ -3525,6 +3583,7 @@ export default function InternalAdminDashboard() {
         }
 
         .internal-admin-admin-search input {
+          min-width: 0;
           width: 100%;
           border: 0;
           background: transparent;
@@ -3576,6 +3635,7 @@ export default function InternalAdminDashboard() {
           border-bottom: 1px solid #edf0ee;
           color: #3d4f49;
           font-size: 12px;
+          overflow-wrap: anywhere;
         }
 
         .internal-admin-admin-header-row-table {
@@ -3588,10 +3648,11 @@ export default function InternalAdminDashboard() {
           text-transform: uppercase;
         }
 
-        .internal-admin-admin-check {
+        .internal-admin-admin-check label {
           display: flex;
           align-items: center;
           justify-content: center;
+          cursor: pointer;
         }
 
         .internal-admin-admin-check input {
@@ -3838,6 +3899,9 @@ export default function InternalAdminDashboard() {
           bottom: 24px;
           z-index: 20;
           width: min(320px, calc(100vw - 28px));
+          max-height: calc(100dvh - var(--ia-top) - 48px);
+          overflow-y: auto;
+          overflow-wrap: anywhere;
           padding: 16px;
           border: 1px solid #dfe5e0;
           border-radius: 12px;
@@ -3865,6 +3929,7 @@ export default function InternalAdminDashboard() {
         }
 
         .internal-admin-admin-detail-header button {
+          flex: none;
           width: 28px;
           height: 28px;
           border: 1px solid #e2e6e3;
@@ -3897,6 +3962,143 @@ export default function InternalAdminDashboard() {
         .internal-admin-admin-detail-grid strong {
           color: #20352e;
           font-size: 12px;
+        }
+
+        /* Respond to the space left by the sidebar, including small laptops. */
+        @container admin-panel (max-width: 1000px) {
+          .internal-admin-admin-table-wrap {
+            overflow: visible;
+            border: 0;
+            background: transparent;
+          }
+          .internal-admin-admin-table {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+            gap: 12px;
+            overflow: visible;
+          }
+          .internal-admin-admin-header-row-table,
+          .internal-admin-admin-empty { grid-column: 1 / -1; }
+          .internal-admin-admin-header-row-table {
+            display: flex;
+            min-height: 0;
+            padding: 0;
+            margin-bottom: -8px;
+            border: none;
+            background: transparent;
+            text-transform: none;
+            letter-spacing: normal;
+          }
+          .internal-admin-admin-header-row-table > [role="columnheader"]:not(.internal-admin-admin-check) {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+          }
+          .internal-admin-admin-mobile-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: #586861;
+            line-height: 1.6;
+          }
+          .internal-admin-admin-check label { gap: 10px; min-height: 44px; }
+          .internal-admin-admin-check input { width: 18px; height: 18px; }
+          .internal-admin-admin-row:not(.internal-admin-admin-header-row-table) {
+            position: relative;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            align-items: start;
+            padding: 16px;
+            border: 1px solid #dfe5e0;
+            border-radius: 12px;
+            background: #fff;
+            font-size: 13px;
+          }
+          .internal-admin-admin-row > [role="cell"].internal-admin-admin-check {
+            position: absolute;
+            top: 12px;
+            right: 4px;
+            width: 44px;
+            height: 44px;
+          }
+          .internal-admin-admin-user { grid-column: 1 / -1; padding-right: 34px; gap: 10px; }
+          .internal-admin-admin-avatar { width: 38px; height: 38px; font-size: 13px; }
+          .internal-admin-admin-user-meta strong { font-size: 15px; }
+          .internal-admin-admin-user-meta small { margin-top: 3px; font-size: 12px; white-space: normal; }
+          .internal-admin-admin-role-badge { max-width: 100%; align-self: center; }
+          .internal-admin-admin-status-cell { grid-area: 2 / 2; align-self: center; justify-self: end; }
+          .internal-admin-admin-assigned { grid-column: 1 / -1; }
+          .internal-admin-admin-actions {
+            grid-column: 1 / -1;
+            align-self: end;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding-top: 12px;
+            border-top: 1px solid #e8eeea;
+          }
+          .internal-admin-admin-actions button,
+          .internal-admin-admin-pagination button {
+            min-height: 44px;
+            min-width: 44px;
+            border-radius: 8px;
+            font-size: 13px;
+          }
+          .internal-admin-admin-actions button { border-color: #d6e5db; font-weight: 600; }
+          .internal-admin-admin-actions button:not(.internal-admin-admin-more) { flex: 1; }
+          .internal-admin-admin-actions button:first-child { background: #eef8f1; }
+          .internal-admin-admin-actions button:hover { background: #dff3e5; }
+          .internal-admin-admin-detail-header button { width: 40px; height: 40px; }
+          .internal-admin-admin-detail-grid > div:first-child { grid-column: 1 / -1; }
+          .internal-admin-admin-controls { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+          .internal-admin-admin-search { grid-column: 1 / -1; }
+          .internal-admin-admin-controls > * { min-width: 0; }
+          .internal-admin-admin-controls :is(select, .internal-admin-admin-clear, .internal-admin-admin-search) { min-height: 44px; }
+          .internal-admin-admin-search input { font-size: 16px; }
+          .internal-admin-admin-search:focus-within { border-color: #15843c; box-shadow: 0 0 0 2px #15843c20; }
+          .internal-admin-admin-chip-row { gap: 8px; }
+          .internal-admin-admin-chip { min-height: 42px; }
+          .internal-admin-admin-chip[aria-pressed="true"] { background: #0e7043; color: #fff; border-color: #0e7043; }
+        }
+
+        @container admin-panel (max-width: 600px) {
+          .internal-admin-admin-breadcrumb { display: none; }
+          .internal-admin-admin-header-row { flex-wrap: wrap; gap: 10px; }
+          .internal-admin-admin-header-row h1 { font-size: clamp(20px, 6cqi, 26px); }
+          .internal-admin-add-admin-button { min-height: 44px; padding: 0 12px; font-size: 13px; gap: 6px; }
+          .internal-admin-admin-subtitle { margin-top: -10px; font-size: 13px; }
+          .internal-admin-admin-stat-grid { gap: 8px; }
+          .internal-admin-admin-stat-card { min-height: 0; gap: 9px; padding: 12px 9px; }
+          .internal-admin-admin-stat-header {
+            min-height: 2.5em;
+            font-size: 12px;
+            line-height: 1.25;
+            text-transform: none;
+            letter-spacing: normal;
+            text-wrap: balance;
+          }
+          .internal-admin-admin-stat-main strong { font-size: 25px; }
+          .internal-admin-admin-stat-icon,
+          .internal-admin-admin-stat-main small { display: none; }
+          .internal-admin-admin-chip-row,
+          .internal-admin-admin-controls {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+            align-items: stretch;
+          }
+          .internal-admin-admin-chip { padding: 6px; border-radius: 10px; line-height: 1.3; }
+          .internal-admin-admin-controls select { padding: 0 8px; font-size: 14px; text-overflow: ellipsis; }
+          .internal-admin-admin-clear { font-size: 14px; }
+          .internal-admin-admin-footer { flex-direction: column; padding: 0; }
+          .internal-admin-admin-pagination { width: 100%; }
+          .internal-admin-admin-pagination button:not(.is-active) { flex: 1; }
+          .internal-admin-admin-detail-panel { right: 16px; bottom: 16px; width: min(360px, calc(100% - 32px)); }
+        }
+
+        @container admin-panel (max-width: 325px) {
+          .internal-admin-add-admin-button { width: 100%; }
+          .internal-admin-admin-stat-card { padding-inline: 6px; }
         }
 
         .internal-admin-school-suspend-button { padding: 9px 17px; border: 1px solid #ee827a; border-radius: 4px; background: #fff; color: #d7584f; font-size: 11px; font-weight: 700; cursor: pointer; }
@@ -3985,25 +4187,70 @@ export default function InternalAdminDashboard() {
             gap: 10px;
             padding: 14px 0 18px;
           }
+        }
 
-          .internal-admin-add-admin-header-row { align-items: flex-start; flex-direction: column; }
-          .internal-admin-add-admin-steps { grid-template-columns: 1fr; padding: 10px; }
-          .internal-admin-add-admin-step { min-height: 48px; }
+        @container admin-panel (max-width: 740px) {
+          .internal-admin-add-admin-header-row h1 { font-size: 24px; }
+          .internal-admin-add-admin-status-pill { display: none; }
+          .internal-admin-add-admin-steps { padding: 6px; align-items: stretch; }
+          .internal-admin-add-admin-step {
+            min-width: 0;
+            flex-direction: column;
+            gap: 6px;
+            padding: 8px 3px;
+            text-align: center;
+          }
+          .internal-admin-add-admin-step-copy strong { font-size: 12px; text-wrap: balance; }
+          .internal-admin-add-admin-step-copy small,
           .internal-admin-add-admin-step-line { display: none; }
-          .internal-admin-add-admin-card { padding: 18px 16px; }
-          .internal-admin-add-admin-field-group { grid-template-columns: 1fr; }
+          .internal-admin-add-admin-card { padding: 18px 16px; overflow-wrap: anywhere; }
+          .internal-admin-add-admin-field-group { grid-template-columns: minmax(0, 1fr); }
           .internal-admin-add-admin-field-group .internal-admin-add-admin-field:last-child { grid-column: auto; }
-          .internal-admin-module-permissions-heading { align-items: flex-start; flex-direction: column; }
-          .internal-admin-module-permission-header { grid-template-columns: 20px 26px minmax(0, 1fr) 24px; gap: 8px; padding: 10px; }
-          .internal-admin-module-permission-count { grid-column: 3; grid-row: 2; }
-          .internal-admin-module-permission-toggle { grid-column: 4; grid-row: 1 / span 2; }
-          .internal-admin-module-permission-title small { line-height: 1.35; }
-          .internal-admin-module-permission-actions { grid-template-columns: 1fr; padding: 12px; }
-          .internal-admin-add-admin-footer-actions { align-items: flex-start; flex-wrap: wrap; }
-          .internal-admin-add-admin-footer-right { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
-          .internal-admin-add-admin-secondary,
-          .internal-admin-add-admin-continue { flex: 1; }
-          .internal-admin-admin-success-modal { padding: 30px 18px 20px; }
+          .internal-admin-add-admin-input-shell input,
+          .internal-admin-role-name-field select { min-width: 0; font-size: 16px; }
+          .internal-admin-module-permissions-heading { flex-wrap: wrap; gap: 4px; }
+          .internal-admin-permission-select-all { min-height: 40px; font-size: 13px; }
+          .internal-admin-module-permission-header {
+            grid-template-columns: 40px minmax(0, 1fr) 40px;
+            gap: 6px;
+            padding: 12px 4px;
+          }
+          .internal-admin-module-permission-icon { display: none; }
+          .internal-admin-module-permission-select { grid-row: 1 / span 2; min-height: 44px; }
+          .internal-admin-module-permission-count { grid-column: 2; grid-row: 2; }
+          .internal-admin-module-permission-toggle { grid-column: 3; grid-row: 1 / span 2; width: 40px; height: 44px; }
+          .internal-admin-module-permission-title small,
+          .internal-admin-module-permission-action small { font-size: 12px; line-height: 1.4; }
+          .internal-admin-module-permission-actions { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+          .internal-admin-module-permission-action strong { font-size: 13px; }
+          .internal-admin-module-permission-action { min-height: 44px; }
+          .internal-admin-review-summary-card { padding: 12px; gap: 10px; }
+          .internal-admin-review-profile-avatar,
+          .internal-admin-review-admin-identity svg,
+          .internal-admin-review-role-line svg { flex: none; }
+          .internal-admin-review-edit-button { min-height: 40px; }
+          .internal-admin-review-module-row span,
+          .internal-admin-review-invitation-note p { font-size: 12px; }
+          .internal-admin-admin-success-backdrop { padding: 12px; grid-template-columns: minmax(0, 1fr); }
+          .internal-admin-admin-success-modal { padding: 30px 16px 16px; max-height: calc(100dvh - 24px); }
+          .internal-admin-admin-success-modal > * { max-width: 100%; }
+          .internal-admin-admin-success-close { top: 6px; right: 6px; width: 44px; height: 44px; }
+        }
+
+        @container admin-panel (max-width: 520px) {
+          .internal-admin-add-admin-footer-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+          }
+          .internal-admin-add-admin-footer-right { display: contents; }
+          .internal-admin-add-admin-footer-actions button { min-height: 44px; font-size: 13px; justify-content: center; }
+          .internal-admin-add-admin-continue { grid-column: 1 / -1; grid-row: 1; padding: 6px 8px; }
+          [data-step="1"] .internal-admin-add-admin-cancel { display: none; }
+          [data-step="1"] .internal-admin-add-admin-secondary { grid-column: 1 / -1; }
+          .internal-admin-admin-success-summary > div { flex-wrap: wrap; gap: 4px 8px; }
+          .internal-admin-admin-success-summary strong { text-align: left; }
+          .internal-admin-admin-success-footnote { font-size: 12px; }
         }
       `}</style>
     </div>
