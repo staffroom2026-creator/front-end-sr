@@ -339,7 +339,7 @@ export default function VerifyEmail() {
             {/* Back to sign up */}
             <p className="footer-login-text text-adaptive">
               Wrong email?{' '}
-              <Link to="/signup" className="login-link">
+              <Link to={role === 'school' ? '/signup?role=school' : '/signup'} className="login-link">
                 Go back to sign up.
               </Link>
             </p>

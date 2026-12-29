@@ -1,4 +1,5 @@
 import { createElement, useEffect, useState, useSyncExternalStore } from 'react';
+import { useLocation } from 'react-router-dom';
 import { FiDownload, FiPlus, FiShare, FiX } from 'react-icons/fi';
 import './PwaInstallSnackbar.css';
 
@@ -60,6 +61,9 @@ function getInstallInstructions() {
 }
 
 export default function PwaInstallSnackbar() {
+  const { pathname, state } = useLocation();
+  const inSignup = pathname === '/signup' || pathname.startsWith('/sch-info') ||
+    (['/verify-email', '/signin'].includes(pathname) && state?.role === 'school');
   const installPrompt = useSyncExternalStore(
     subscribeToInstallPrompt,
     getDeferredInstallPrompt,
@@ -116,7 +120,7 @@ export default function PwaInstallSnackbar() {
     }
   };
 
-  if (!isVisible) {
+  if (!isVisible || inSignup) {
     return null;
   }
 

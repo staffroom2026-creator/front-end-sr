@@ -713,8 +713,8 @@ Legacy aliases also exist without the `/api` prefix:
   - Register first with `POST /api/auth/register_sch`.
   - Verify email via `POST /api/auth/verify-email` using the six-digit code.
   - Login via `POST /api/auth/login`.
-  - If `onboarding_required === true`, show the school onboarding screen.
-  - Only after `PUT /api/profiles/school` with `setup_completed: true` should the user be treated as fully onboarded.
+  - Check the signed-in user's role and school membership with `GET /api/profiles/me`. A personal account with role `user` stays on `/account` while school access is pending.
+  - For a new school account with `onboarding_required: true`, show school setup. Save the profile with `PUT /api/profiles/school` and `setup_completed: true` before opening the dashboard.
 
 2. Teacher application validation is strict.
   - `GET /api/applications/apply/{jobId}` returns `requirements` and `existing_cv_url`.
@@ -877,9 +877,21 @@ Education records support `degree`, `other_degree`, `institution`, `field_of_stu
 
 Experience records support `role`, `school`, `location`, `start_date` (`YYYY-MM`), `end_date` (`YYYY-MM` or null), and `description`.
 
-### School profile
+### School signup and membership
 
-Use `PUT /api/profiles/school` with `school_name`, `school_type`, `country`, `state`, `lga` (city), `address`, `website`, and optional `setup_completed`. The school email is returned in `data.user.email`; email changes must use the verified account-email flow.
+Register the administrator through `POST /api/auth/register_sch` with `role: "school"`, `first_name`, `last_name`, `full_name`, `email`, `phone`, `password` and `terms: 1`. Verify the six-digit code and sign in before school setup.
+
+The backend's `godwin-dev` branch matches the registration email against existing schools. One match creates a claim for Staffroom review and leaves the account with role `user` until approval. The reviewed `main` branch lacks this matching step. Use the role and profile returned by `GET /api/profiles/me` to determine access.
+
+Use `PUT /api/profiles/school` with `school_name`, `school_type`, `country`, `state`, `lga` (city), `address`, optional `website` and `setup_completed`. When the account has a separate `school_id`, the school profile can hold its own contact `email` and `phone`. Changes to the login email in `data.user.email` must use the verified account-email flow.
+
+### Proposed school directory and direct claims
+
+Neither reviewed backend branch exposes the following endpoints to school users. When search is unavailable, the UI offers support for existing schools and manual setup for new schools.
+
+- `GET /api/schools?search=Greenfield` returns `data.schools`. Each result includes `school_id`, `school_name`, `country`, `state`, `city` or `lga`, `address` and a boolean `is_claimed`. Only an explicit unclaimed status enables a claim. For claimed schools, return only administrator details approved for display in `claimed_by`, `claimed_at` and `contact_email`. The UI links to support if no contact address is available.
+- `POST /api/schools/{schoolId}/claim` submits `administrator_role` for the signed-in account. The server checks ownership and permissions. A successful response includes `data.school` with `setup_completed: true` for the selected school. HTTP 202 or `data.claim_status: "pending"` leaves dashboard access pending. HTTP 409 indicates the school is already claimed.
+- New schools use the existing `PUT /api/profiles/school` endpoint. The frontend includes `administrator_role` with the selected title or custom text. The reviewed backend still needs to store this field. The title describes the person's position at the school and does not grant permissions.
 
 ### Account and administrator profile
 

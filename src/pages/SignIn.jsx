@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion as Motion } from 'framer-motion';
 import authHero from '../assets/auth-hero.webp';
 import BrandLogo from '../components/BrandLogo';
 import { useAuth } from '../context/authContext.js';
+import { schoolSetupFlag } from '../context/useSchoolSetup';
 import { apiErrorMessage } from '../services/api';
 import { authService } from '../services/authService';
 import { profileService } from '../services/profileService';
@@ -52,9 +53,11 @@ const hasCompletedTeacherSetup = (profile = {}) => {
 
 export default function SignIn() {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const verifiedSchool = state?.verified && state?.role === 'school';
   const { login } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
-  const [form, setForm] = useState({ email: '', password: '' });
+  const [form, setForm] = useState({ email: verifiedSchool ? state.email : '', password: '' });
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
@@ -146,9 +149,7 @@ export default function SignIn() {
 
         navigate('/teacher-dashboard', { state: { email: form.email, role, profile: user } });
       } else if (role === 'school' || role === 'school_admin') {
-        const loginSetupCompleted = getSetupFlag(apiData) ?? getSetupFlag(user) ?? undefined;
-        const onboardingRequired = Boolean(apiData?.onboarding_required ?? apiData?.setup_required ?? user?.onboarding_required ?? (loginSetupCompleted === false));
-        if (onboardingRequired || loginSetupCompleted === false) {
+        if ((schoolSetupFlag(apiData) ?? schoolSetupFlag(user)) === false) {
           navigate('/sch-info', { state: { email: form.email, role } });
           return;
         }
@@ -157,7 +158,7 @@ export default function SignIn() {
       } else if (role === 'admin') {
         navigate('/admin-dashboard');
       } else if (role === 'user') {
-        navigate('/account');
+        navigate('/account', { replace: true });
       } else if (role === 'police') {
         navigate('/internal-admin-dashboard');
       } else {
@@ -218,6 +219,7 @@ export default function SignIn() {
 
         <div className="auth-inner-content">
           <h1 className="auth-heading">Sign in</h1>
+          {verifiedSchool && <p className="mb-4 text-center text-sm">Email verified. Sign in to set up your school.</p>}
 
           <div className="auth-glass-box">
             <form onSubmit={handleSubmit} className="auth-form">

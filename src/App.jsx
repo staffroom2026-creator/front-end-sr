@@ -28,6 +28,7 @@ import VerifyPhone from './pages/VerifyPhone';
 import TeacherInfo from './pages/TeacherInfo';
 import FirstSuccessStep from './pages/FirstSuccessStep';
 import SchoolInfo from './pages/SchoolInfo';
+import SchoolSetupComplete from './pages/SchoolSetupComplete';
 const TeacherDashboard = lazy(() => import('./pages/TeacherDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const InternalAdminDashboard = lazy(() => import('./pages/InternalAdminDashboard'));
@@ -150,7 +151,16 @@ function App() {
         <Route path="/verify-phone" element={<PublicRoute><VerifyPhone /></PublicRoute>} />
         <Route path="/teacher-info" element={<ProtectedRoute allowedRoles={['teacher']}><TeacherInfo /></ProtectedRoute>} />
         <Route path="/1st-success-step" element={<PublicRoute><FirstSuccessStep /></PublicRoute>} />
-        <Route path="/sch-info" element={<PublicRoute><SchoolInfo /></PublicRoute>} />
+        <Route path="/sch-info" element={
+          <ProtectedRoute allowedRoles={['school', 'school_admin']}>
+            <SchoolInfo />
+          </ProtectedRoute>
+        } />
+        <Route path="/sch-info/complete" element={
+          <ProtectedRoute allowedRoles={['school', 'school_admin']} requireSchoolProfile>
+            <SchoolSetupComplete />
+          </ProtectedRoute>
+        } />
         <Route
           path="/teacher-dashboard"
           element={
@@ -186,7 +196,7 @@ function App() {
         <Route
           path="/school-dashboard"
           element={
-            <ProtectedRoute allowedRoles={['school']} requireSchoolProfile>
+            <ProtectedRoute allowedRoles={['school', 'school_admin']} requireSchoolProfile>
               <Suspense fallback={<DashboardLoader label="School dashboard" />}>
                 <AdminDashboard />
               </Suspense>

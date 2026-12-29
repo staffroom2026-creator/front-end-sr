@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/authContext.js";
+import { useLocation } from "react-router-dom";
 import { adminService } from "../services/adminService";
 import { apiErrorMessage, API_ORIGIN } from "../services/api";
 import { jobService } from "../services/jobService";
@@ -216,6 +217,8 @@ const getNotificationGroups = (items) => {
 
 export default function AdminDashboard() {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const openSchoolProfile = location.pathname === "/school-dashboard" && location.state?.openSchoolProfile;
   const invitedTeachersStorageKey = `staffroom_school_invited_teachers:${user?.user_id || user?.id || user?.email || "current"}`;
   const [stats, setStats] = useState({});
   const [verifications, setVerifications] = useState([]);
@@ -230,9 +233,9 @@ export default function AdminDashboard() {
   const [error, setError] = useState("");
   const [statusUpdating, setStatusUpdating] = useState({});
   const [qualificationOpen, setQualificationOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(openSchoolProfile ? "settings" : "overview");
   const [previousTab, setPreviousTab] = useState("overview");
-  const [settingsSection, setSettingsSection] = useState("overview");
+  const [settingsSection, setSettingsSection] = useState(openSchoolProfile ? "profile" : "overview");
   const [adminProfileForm, setAdminProfileForm] = useState({
     firstName: "",
     lastName: "",
