@@ -10,6 +10,7 @@ const output=path.join(process.cwd(),'..','staffroom_managed_test_results');
 await mkdir(output,{recursive:true});
 let created=null,published=null,active=false,short=false,reissue=false,challengeCalls=0;
 let adminApi='denied',overviewCalls=0,canReadAdmins=false;
+let rosterScenario='initial',rosterCalls=0;
 let verificationPermissions={users:{view:true},schools:{view:true},jobs:{view:true},applications:{view:true},verification:{view:true}};
 let supportPermissions={users:{view:true},schools:{view:true},applications:{view:true},reports:{view:true}};
 let reversed=false,otpRequested=0,clientEvents=[],activationAccepted=false;
@@ -60,7 +61,21 @@ const mock=http(async(req,res)=>{
  }
  else if(url.pathname==='/api/internal-admin/jobs/REVIEW-1')data=pendingJob;
  else if(url.pathname==='/api/internal-admin/admins'){
-   if(canReadAdmins&&['super','legacy'].includes(adminApi))data={admins:[{admin_id:'ADMIN-1',full_name:'Test Administrator',status:'suspended'}]};
+   if(canReadAdmins&&adminApi==='super'){
+     rosterCalls++;
+     if(rosterScenario==='error')status=500;
+     else {
+       const active=rosterScenario==='zero'?0:rosterScenario==='many'?12:rosterScenario==='activated'?3:2;
+       const pending=rosterScenario==='initial'||rosterScenario==='many'?1:0;
+       const suspended=rosterScenario==='suspended'||rosterScenario==='many'?1:0;
+       const make=(kind,n)=>({record_type:kind==='pending'?'invitation':'admin',admin_id:kind+'-'+n,invitation_id:kind==='pending'?'invite-'+n:null,full_name:kind+' fixture '+n,email:kind+'-'+n+'@example.invalid',status:kind,admin_role:'Operations Admin'});
+       const all=[...Array.from({length:pending},(_,i)=>make('pending',i)),...Array.from({length:active},(_,i)=>make('active',i)),...Array.from({length:suspended},(_,i)=>make('suspended',i))];
+       const filter=url.searchParams.get('status')?.toLowerCase();const visible=filter?all.filter(row=>row.status===filter):all;
+       const page=Math.max(1,Math.min(Number(url.searchParams.get('page')||1),Math.ceil(visible.length/10)||1));
+       const roster=visible.slice((page-1)*10,page*10);
+       data={summary:{total_admins:active+pending+suspended,active_admins:active,pending_invitations:pending,suspended_admins:suspended},roster,admins:roster.filter(r=>r.record_type==='admin'),invitations:roster.filter(r=>r.record_type==='invitation'),pagination:{current_page:page,per_page:10,total:visible.length,last_page:Math.ceil(visible.length/10)||1}};
+     }
+   }else if(canReadAdmins&&adminApi==='legacy')data={admins:[{admin_id:'ADMIN-1',full_name:'Test Administrator',status:'suspended'}]};
    else status=403;
  }
  else if(url.pathname==='/api/internal-admin/managed-schools'){if(req.method==='POST'){created=body;data=school;}else data={schools:created?[school]:[],total:created?1:0};}
@@ -238,6 +253,30 @@ try{
  assert.ok(clientEvents.some(e=>e.state==='client_submitted'));
  console.log('PASS: browser draft observation lifecycle synced, no vacancy data included');
  adminApi='super';await nav('/internal-admin-dashboard');await until("document.querySelector('.internal-admin-nav')?.innerText.includes('Process Reversal')");
+ await click('Admin Management');await until("document.querySelector('.internal-admin-admin-stat-card strong')?.textContent==='3'");
+ const cards=()=>ev("[...document.querySelectorAll('.internal-admin-admin-stat-card')].map(e=>[e.querySelector('.internal-admin-admin-stat-header span').textContent,e.querySelector('strong').textContent])");
+ assert.deepEqual(await cards(),[['Total Admins','3'],['Active Admins','2'],['Pending Invitations','1'],['Suspended Admins','0']]);
+ await snap('admin-roster-counts.png');
+ const beforeFocus=rosterCalls;rosterScenario='activated';await ev("window.dispatchEvent(new Event('focus'))");
+ await until("document.querySelectorAll('.internal-admin-admin-stat-card strong')[1]?.textContent==='3'");
+ assert.ok(rosterCalls>beforeFocus);assert.deepEqual(await cards(),[['Total Admins','3'],['Active Admins','3'],['Pending Invitations','0'],['Suspended Admins','0']]);
+ assert.equal(await ev("Array.from(document.querySelectorAll('.internal-admin-admin-chip')).find(e=>e.textContent.includes('Pending Invitations')).textContent.trim()"),'Pending Invitations (0)');
+ rosterScenario='suspended';await ev("window.dispatchEvent(new Event('focus'))");await until("document.querySelectorAll('.internal-admin-admin-stat-card strong')[3]?.textContent==='1'");
+ assert.deepEqual(await cards(),[['Total Admins','3'],['Active Admins','2'],['Pending Invitations','0'],['Suspended Admins','1']]);
+ rosterScenario='many';await ev("window.dispatchEvent(new Event('focus'))");await until("document.querySelector('.internal-admin-admin-stat-card strong')?.textContent==='14'");
+ const manyCards=await cards();
+ await ev("document.querySelector('.internal-admin-admin-pagination button:last-child').click()");
+ await until("document.querySelector('.internal-admin-admin-footer')?.textContent.includes('11–14 of 14')");
+ assert.deepEqual(await cards(),manyCards);
+ await click('Pending Invitations');await until("document.querySelector('.internal-admin-admin-footer')?.textContent.includes('1–1 of 1')");
+ assert.deepEqual(await cards(),manyCards);
+ await click('All Admins');await until("document.querySelector('.internal-admin-admin-footer')?.textContent.includes('1–10 of 14')");
+ rosterScenario='zero';await ev("window.dispatchEvent(new Event('focus'))");await until("document.querySelector('.internal-admin-admin-stat-card strong')?.textContent==='0'");
+ assert.deepEqual(await cards(),[['Total Admins','0'],['Active Admins','0'],['Pending Invitations','0'],['Suspended Admins','0']]);
+ rosterScenario='error';await ev("window.dispatchEvent(new Event('focus'))");await until("document.querySelector('.internal-admin-admin-management-view')?.textContent.includes('Administrator totals unavailable')");
+ assert.deepEqual(await cards(),[['Total Admins','—'],['Active Admins','—'],['Pending Invitations','—'],['Suspended Admins','—']]);
+ rosterScenario='initial';await ev("window.dispatchEvent(new Event('focus'))");await until("document.querySelector('.internal-admin-admin-stat-card strong')?.textContent==='3'");
+ console.log('PASS: actual roster cards 3/2/1/0, focus refresh after activation/suspension, global counts across page/filter, true zero and unavailable');
  await click('Audit Log');await until("document.body.innerText.includes('PRC-SYNTHETIC')");
  await ev("(()=>{const el=document.querySelector('[aria-label=\"Search all processes\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'BAT-SYNTHETIC');el.dispatchEvent(new Event('input',{bubbles:true}));})()");await sleep(500);
  await snap('process-audit.png');
