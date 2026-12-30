@@ -275,7 +275,7 @@ export default function InternalAdminDashboard() {
   const [teacherQuery, setTeacherQuery] = useState({ filter: defaultSections.teachers, search: '', page: 1 });
   const [selectedTeacher, setSelectedTeacher] = useState(null);
   const [adminRows, setAdminRows] = useState([]);
-  const [invitationRows, setInvitationRows] = useState([]);
+  const [adminSummaryState,setAdminSummaryState]=useState({status:'loading',data:null});
   const [adminSearch, setAdminSearch] = useState('');
   const [adminRoleFilter, setAdminRoleFilter] = useState('All Roles');
   const [adminStatusFilter, setAdminStatusFilter] = useState(defaultSections['admin-management']);
@@ -406,14 +406,16 @@ export default function InternalAdminDashboard() {
     if (!access) return;
     setIsLoading(true);
     setLoadError('');
+    if(canReadAdmins)setAdminSummaryState({status:'loading',data:null});
+    else setAdminSummaryState({status:'unavailable',data:null});
     try {
       const { responses, error } = await readSections([
         canReadOverview ? internalAdminService.getOverview() : null,
         access.legacy || can('jobs') ? internalAdminService.getJobs({ status: activeJobFilter === 'All' ? undefined : activeJobFilter.toLowerCase().replace(/ /g, '_'), page: activeJobPage, per_page: JOBS_PER_PAGE }) : null,
         access.legacy ? internalAdminService.getSchools({ page: 1, per_page: 1 }) : null,
         access.legacy ? internalAdminService.getTeachers({ page: 1, per_page: 1 }) : null,
-        canReadAdmins ? internalAdminService.getAdmins({ search: adminSearch || undefined, role: adminRoleFilter === 'All Roles' ? undefined : adminRoleFilter, status: adminStatusFilter === 'All Statuses' ? undefined : adminStatusFilter, page: adminPage, per_page: 10 }) : null,
-        canReadAdmins ? internalAdminService.getInvitations({ page: adminPage, per_page: 10 }) : null,
+        canReadAdmins ? internalAdminService.getAdmins({ search: adminSearch || undefined, role: adminRoleFilter === 'All Roles' ? undefined : adminRoleFilter, status: adminStatusFilter === 'All Statuses' ? undefined : adminStatusFilter, time: adminTimeFilter==='Recent'?'recent':undefined, include_invitations: !access.legacy, page: adminPage, per_page: 10 }) : null,
+        canReadAdmins && access.legacy ? internalAdminService.getInvitations({ page: adminPage, per_page: 10 }) : null,
       ], access.legacy);
       if (request !== dashboardRequest.current) return;
       const [overviewResponse, jobsResponse, schoolsResponse, teachersResponse, adminsResponse, invitationsResponse] = responses;
@@ -429,27 +431,54 @@ export default function InternalAdminDashboard() {
         }));
       }
       const jobsPayload = unwrap(jobsResponse);
-      const invitationsPayload = unwrap(invitationsResponse);
+      let invitationsPayload = unwrap(invitationsResponse);
+      if(canReadAdmins&&!access.legacy&&!Array.isArray(adminsPayload.roster)&&adminsResponse){
+        // An older API can still render its directory; totals are never inferred from a page.
+        try{invitationsPayload=unwrap(await internalAdminService.getInvitations());}catch{invitationsPayload={};}
+        if(request!==dashboardRequest.current)return;
+      }
       if (overviewResponse) setOverview(unwrap(overviewResponse));
       else if (!access.legacy) setOverview({});
       setJobs(collection(jobsPayload, ['jobs', 'items']).map(normalizeJob));
-      const nextAdmins = collection(adminsPayload, ['admins', 'items']).map(normalizeAdmin);
-      const nextInvitations = collection(invitationsPayload, ['invitations', 'items'])
-        .filter(invitation => !invitation.status || invitation.status === 'pending')
-        .map(normalizeInvitation);
-      setInvitationRows(nextInvitations);
-      setAdminRows([...nextInvitations, ...nextAdmins]);
-      setPagination({ jobs: pageData(jobsPayload), admins: pageData(adminsPayload) });
+      const summary=adminsPayload.summary;
+      const summaryKeys=['total_admins','active_admins','pending_invitations','suspended_admins'];
+      const validSummary=!!summary&&summaryKeys.every(key=>Number.isSafeInteger(summary[key])&&summary[key]>=0)
+        && summary.total_admins===summary.active_admins+summary.pending_invitations+summary.suspended_admins;
+      setAdminSummaryState({status:validSummary?'ready':canReadAdmins&&!adminsResponse?'error':'unavailable',data:validSummary?summary:null});
+      const combined=Array.isArray(adminsPayload.roster);
+      if(combined)setAdminRows(adminsPayload.roster.map(row=>row.record_type==='invitation'?normalizeInvitation(row):normalizeAdmin(row)));
+      else {
+        const nextAdmins=collection(adminsPayload,['admins','items']).map(normalizeAdmin);
+        const nextInvitations=collection(invitationsPayload,['invitations','items'])
+          .filter(invitation=>{
+            if(invitation.status!=='pending')return false;
+            if(!invitation.expires_at)return true;
+            const expiration=String(invitation.expires_at).replace(' ','T');
+            return Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(expiration)?expiration:expiration+'Z')>Date.now();
+          })
+          .map(normalizeInvitation);
+        setAdminRows([...nextInvitations,...nextAdmins]);
+      }
+      const adminPagination=pageData(adminsPayload);
+      setPagination({jobs:pageData(jobsPayload),admins:{...adminPagination,combined}});
+      if(combined&&Number(adminPagination.current_page)>0&&Number(adminPagination.current_page)!==adminPage)setAdminPage(Number(adminPagination.current_page));
     } catch (error) {
-      if (request === dashboardRequest.current) setLoadError(apiErrorMessage(error, 'Unable to load internal admin data.'));
+      if (request === dashboardRequest.current) {setLoadError(apiErrorMessage(error, 'Unable to load internal admin data.'));if(canReadAdmins)setAdminSummaryState({status:'error',data:null});}
     } finally {
       if (request === dashboardRequest.current) setIsLoading(false);
     }
-  }, [access, can, canReadAdmins, canReadOverview, user?.user_id, activeJobFilter, activeJobPage, adminSearch, adminRoleFilter, adminStatusFilter, adminPage, normalizeJob, normalizeAdmin]);
+  }, [access, can, canReadAdmins, canReadOverview, user?.user_id, activeJobFilter, activeJobPage, adminSearch, adminRoleFilter, adminStatusFilter, adminTimeFilter, adminPage, normalizeJob, normalizeAdmin]);
 
   useEffect(() => {
     loadDashboardData();
   }, [loadDashboardData]);
+  useEffect(()=>{
+    if(activeTab!=='admin-management'||!canReadAdmins)return;
+    const refresh=()=>{if(document.visibilityState==='visible')void loadDashboardData();};
+    window.addEventListener('focus',refresh);
+    const timer=setInterval(refresh,30000);
+    return()=>{window.removeEventListener('focus',refresh);clearInterval(timer);};
+  },[activeTab,canReadAdmins,loadDashboardData]);
 
   useEffect(() => {
     if (!access) return;
@@ -598,9 +627,18 @@ export default function InternalAdminDashboard() {
   };
 
   const activeTabLabel = visibleNav.find(([key]) => key === activeTab)?.[1] || 'Dashboard';
-  const adminPageSize = 10;
+  const adminPageSize = Number(pagination.admins.per_page||10);
   const filteredAdmins = adminRows;
-  const pendingInvitationCount = invitationRows.length;
+  const adminSummary=adminSummaryState.data;
+  const pendingInvitationCount=adminSummary?.pending_invitations;
+  const adminCards=[
+    ['Total Admins','total_admins','',FiUsers,'Current roster, including invitations'],
+    ['Active Admins','active_admins','active',FiCheckCircle,'Active accounts and admin roles'],
+    ['Pending Invitations','pending_invitations','pending',FiMail,'Awaiting activation'],
+    ['Suspended Admins','suspended_admins','suspended',FiX,'Suspended access'],
+  ];
+  const rosterStart=filteredAdmins.length?(Number(pagination.admins.current_page||adminPage)-1)*adminPageSize+1:0;
+  const rosterEnd=filteredAdmins.length?rosterStart+filteredAdmins.length-1:0;
   const isStepOneValid = addAdminForm.firstName.trim() && addAdminForm.lastName.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addAdminForm.email.trim());
   const resetAddAdminFlow = () => {
     setAddAdminStep(1);
@@ -1124,43 +1162,19 @@ export default function InternalAdminDashboard() {
                     : 'View administrators and pending invitations.'}
                 </p>
 
-                <div className="internal-admin-admin-stat-grid">
-                  <div className="internal-admin-admin-stat-card">
-                    <div className="internal-admin-admin-stat-header">
-                      <span>Total Admins</span>
-                      <span className="internal-admin-admin-stat-icon"><FiUsers size={17} /></span>
-                    </div>
-                    <div className="internal-admin-admin-stat-main">
-                      <strong>8</strong>
-                      <small>10% active role-bound</small>
-                    </div>
-                    <div className="internal-admin-admin-progress"><span style={{ width: '65%' }} /></div>
-                  </div>
-
-                  <div className="internal-admin-admin-stat-card active">
-                    <div className="internal-admin-admin-stat-header">
-                      <span>Active Admins</span>
-                      <span className="internal-admin-admin-stat-icon"><FiCheckCircle size={17} /></span>
-                    </div>
-                    <div className="internal-admin-admin-stat-main">
-                      <strong>6</strong>
-                      <small>75% of cohort</small>
-                    </div>
-                    <div className="internal-admin-admin-progress"><span style={{ width: '75%' }} /></div>
-                  </div>
-
-                  <div className="internal-admin-admin-stat-card suspended">
-                    <div className="internal-admin-admin-stat-header">
-                      <span>Suspended Admins</span>
-                      <span className="internal-admin-admin-stat-icon"><FiX size={17} /></span>
-                    </div>
-                    <div className="internal-admin-admin-stat-main">
-                      <strong>1</strong>
-                      <small>Revoked session</small>
-                    </div>
-                    <div className="internal-admin-admin-progress"><span style={{ width: '15%' }} /></div>
-                  </div>
+                <div className="internal-admin-admin-stat-grid" aria-label="Current administrator totals" aria-busy={adminSummaryState.status==='loading'}>
+                  {adminCards.map(([label,key,tone,Icon,hint])=>{
+                    const count=adminSummary?.[key];
+                    const percent=adminSummary?.total_admins>0?Math.round(count/adminSummary.total_admins*100):null;
+                    return <div key={key} className={'internal-admin-admin-stat-card '+tone}>
+                      <div className="internal-admin-admin-stat-header"><span>{label}</span><span className="internal-admin-admin-stat-icon">{React.createElement(Icon,{size:17})}</span></div>
+                      <div className="internal-admin-admin-stat-main"><strong>{count==null?'—':count.toLocaleString()}</strong><small>{percent!=null&&key!=='total_admins'?percent+'% of roster':hint}</small></div>
+                      {percent!=null&&key!=='total_admins'&&<div className="internal-admin-admin-progress" aria-hidden="true"><span style={{width:percent+'%'}}/></div>}
+                    </div>;
+                  })}
                 </div>
+                {adminSummaryState.status==='loading'&&<p role="status" className="internal-admin-admin-subtitle">Loading current administrator totals…</p>}
+                {['error','unavailable'].includes(adminSummaryState.status)&&<p role="status" className="internal-admin-admin-subtitle">Administrator totals unavailable. <button type="button" onClick={loadDashboardData}>Refresh</button></p>}
 
                 <div className="internal-admin-admin-chip-row">
                   {['All Admins', 'Pending Invitations', ...(canTab('role-management') ? ['Roles & Permissions'] : []), ...(canTab('audit-log') ? ['Audit Log'] : [])].map((chip) => (
@@ -1180,7 +1194,7 @@ export default function InternalAdminDashboard() {
                         } else if (chip==='Roles & Permissions') {setActiveTab('role-management');} else if (chip==='Audit Log') {setActiveTab('audit-log');}
                       }}
                     >
-                      {chip}{chip === 'Pending Invitations' && ` (${pendingInvitationCount})`}
+                      {chip}{chip === 'Pending Invitations' && pendingInvitationCount!=null && ` (${pendingInvitationCount})`}
                     </button>
                   ))}
                 </div>
@@ -1225,7 +1239,7 @@ export default function InternalAdminDashboard() {
                     setAdminPage(1);
                   }}>
                     <option>Any time</option>
-                    <option>Recent</option>
+                    <option value="Recent">Recent (30 days)</option>
                     <option>All time</option>
                   </select>
 
@@ -1341,13 +1355,13 @@ export default function InternalAdminDashboard() {
                         </div>
                       </div>
                     )) : (
-                      <div className="internal-admin-admin-empty">No admins found for this filter.</div>
+                      <div className="internal-admin-admin-empty">{adminSummaryState.status==='loading'?'Loading administrators…':adminSummaryState.status==='error'?'Administrator directory unavailable.':'No admins found for this filter.'}</div>
                     )}
                   </div>
                 </div>
 
                 <div className="internal-admin-admin-footer">
-                  <span>Showing {filteredAdmins.length ? (adminPage - 1) * adminPageSize + 1 : 0}–{Math.min(adminPage * adminPageSize, filteredAdmins.length)} of {filteredAdmins.length} administrators</span>
+                  <span>{adminSummaryState.status==='loading'?'Loading administrators…':adminSummaryState.status==='error'?'Directory unavailable':pagination.admins.combined?'Showing '+rosterStart+'–'+rosterEnd+' of '+pagination.admins.total+' administrators':'Showing '+filteredAdmins.length+' records on this page'}</span>
                   <div className="internal-admin-admin-pagination">
                     <button type="button" disabled={adminPage === 1} onClick={() => setAdminPage((page) => Math.max(1, page - 1))}>Prev</button>
                     <button type="button" className="is-active">{adminPage}</button>
@@ -3578,7 +3592,7 @@ export default function InternalAdminDashboard() {
 
         .internal-admin-admin-stat-grid {
           display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
+          grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: 16px;
           max-width: 100%;
         }
@@ -3602,6 +3616,9 @@ export default function InternalAdminDashboard() {
         .internal-admin-admin-stat-card.suspended {
           border-color: #f0c2bf;
         }
+        .internal-admin-admin-stat-card.pending { border-color: #ead2a0; }
+        .internal-admin-admin-stat-card.pending .internal-admin-admin-progress span { background: #c59439; }
+        @media (max-width: 1050px) { .internal-admin-admin-stat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 
         .internal-admin-admin-stat-header {
           display: flex;
