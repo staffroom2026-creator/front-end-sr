@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { recordNetworkObservation } from './processObservations';
 
 import { isTeamPreviewHost, resolveApiOrigin } from './apiEnvironment';
 import { connectionMessage, diagnoseConnection, isNetworkFailure } from './networkDiagnostics';
@@ -116,6 +117,7 @@ api.interceptors.response.use(
   },
   (error) => {
     const status = error?.response?.status;
+    if (!error?.response && error?.config) recordNetworkObservation(error.config);
 
     if (status === 401) {
       clearAuthState(true);

@@ -10,6 +10,7 @@ const output=path.join(process.cwd(),'..','staffroom_managed_test_results');
 await mkdir(output,{recursive:true});
 let created=null,published=null,active=false,short=false,reissue=false,challengeCalls=0;
 let adminApi='denied',overviewCalls=0,canReadAdmins=false;
+let reversed=false,otpRequested=0,clientEvents=[];
 const token='a'.repeat(64), school={school_id:'SCH-SYNTHETIC',school_name:'Fictional Cedar School',state:'Edo',lga:'Benin',email:'school@example.invalid',registered:0,admin_status:'active'};
 const permissions={schools:{view:true,create:true,edit:true},jobs:{view:true,create:true,approve:true},guest_access:{view:true,create:true,edit:true}};
 const pendingJob={job_id:'REVIEW-1',title:'Biology Teacher',school_name:school.school_name,status:'pending_review'};
@@ -21,8 +22,20 @@ const mock=http(async(req,res)=>{
  if(url.pathname==='/api/internal-admin/me'){
    if(adminApi==='denied')status=403;
    else if(adminApi==='legacy')status=404;
+   else if(adminApi==='super')data={admin_role:'Super Admin',permissions:{...permissions,reports:{view:true},users:{view:true},admins:{view:true}},is_super_admin:true};
    else data={admin_role:'Recruitment Operations',permissions,is_super_admin:false};
  }
+ else if(url.pathname==='/api/internal-admin/process-observations'){clientEvents.push(...body.events);data={accepted:body.events.length};}
+ else if(url.pathname==='/api/internal-admin/processes'){assert.ok(!url.searchParams.get('search')||url.searchParams.get('search')==='BAT-SYNTHETIC');data={items:[{process_id:'PRC-SYNTHETIC',action:'ManagedRecruitmentController@publish',actor_id:'synthetic-admin',batch_id:'BAT-SYNTHETIC',started_at:'2026-12-30 07:00:00',status:'completed',events:[{event_type:'started',created_at:'2026-12-30 07:00:00'},{event_type:'completed',created_at:'2026-12-30 07:00:01'}]}],total:1,last_page:1};}
+ else if(url.pathname==='/api/internal-admin/audit-log')data={audit_log:[],pagination:{total:0,last_page:1}};
+ else if(url.pathname==='/api/internal-admin/admins/invitations')data={invitations:[],pagination:{total:0,last_page:1}};
+ else if(url.pathname==='/api/internal-admin/roles')data={roles:[]};
+ else if(url.pathname==='/api/internal-admin/reports')data={reports:[],pagination:{total:0,last_page:1}};
+ else if(url.pathname==='/api/internal-admin/notifications')data={notifications:[]};
+ else if(url.pathname==='/api/internal-admin/settings')data={settings:[]};
+ else if(url.pathname==='/api/internal-admin/process-reversals/BAT-SYNTHETIC')data={batch_id:'BAT-SYNTHETIC',school_name:school.school_name,jobs:[{job_id:'JOB-1',title:'Maths Teacher',status:'open'}],applications:1,eligible:!reversed};
+ else if(url.pathname==='/api/internal-admin/process-reversals/BAT-SYNTHETIC/challenge'){otpRequested++;data={challenge_id:'REV-SYNTHETIC',expires_in:300};}
+ else if(url.pathname==='/api/internal-admin/process-reversals/BAT-SYNTHETIC/confirm'){assert.equal(body.challenge_id,'REV-SYNTHETIC');assert.equal(body.code,'123456');reversed=true;data={batch_id:'BAT-SYNTHETIC',reversed:true};}
  else if(url.pathname==='/api/internal-admin/overview'){
    overviewCalls++;
    data={stats:{total_teachers:781,pending_reviews:1},pending_jobs:[pendingJob],job_summary:{pending:1}};
@@ -118,6 +131,7 @@ try{
  adminApi='modern';
  await nav('/internal-admin-dashboard');await until("document.body.innerText.includes('Managed Opportunities')");
  assert.equal(await ev("document.querySelector('.internal-admin-nav').innerText.includes('Admin Management')"),false);
+ assert.equal(await ev("document.querySelector('.internal-admin-nav').innerText.includes('Process Reversal')"),false);
  await click('Managed Opportunities');await until("document.body.innerText.includes('Select an existing school')");
  await click('Create school');await until("document.body.innerText.includes('Create independent school')");
  await fill('School name','Fictional Cedar School');await fill('Authorized school email','school@example.invalid');await fill('State','Edo');await fill('City / LGA','Benin');await fill('Institutional address','Synthetic location');
@@ -132,6 +146,21 @@ try{
  await snap('batch-draft.png');await click('Review batch');await until("document.body.innerText.includes('Review & publish')");assert.equal(await ev("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Publish & send access')).disabled"),true,'Contact confirmation gates publication, not review');assert.equal(published,null);await ev("document.querySelector('#managed-review-contact').click()");await click('Publish & send access');await until("document.body.innerText.includes('BAT-SYNTHETIC')");
  assert.equal(published.jobs.length,2);assert.equal(published.school_id,school.school_id);await snap('batch-published.png');
  console.log('PASS: actual admin route, permission-filtered navigation, school creation and two-vacancy batch');
+ await until("localStorage.getItem('staffroom_process_observations_synthetic-admin')==='[]'");
+ assert.ok(clientEvents.some(e=>e.state==='client_started'));
+ assert.ok(clientEvents.some(e=>e.state==='client_submitted'));
+ console.log('PASS: browser draft observation lifecycle synced, no vacancy data included');
+ adminApi='super';await nav('/internal-admin-dashboard');await until("document.querySelector('.internal-admin-nav')?.innerText.includes('Process Reversal')");
+ await click('Audit Log');await until("document.body.innerText.includes('PRC-SYNTHETIC')");
+ await ev("(()=>{const el=document.querySelector('[aria-label=\"Search all processes\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'BAT-SYNTHETIC');el.dispatchEvent(new Event('input',{bubbles:true}));})()");await sleep(500);
+ await snap('process-audit.png');
+ await click('Process Reversal');await until("document.body.innerText.includes('Batch ID or process ID')");
+ await fill('Batch ID or process ID','BAT-SYNTHETIC');await click('Find process');await until("document.body.innerText.includes('existing application')");
+ await snap('process-reversal.png');await click('Reverse this batch');await until("document.body.innerText.includes('Verify batch reversal')");
+ assert.equal(otpRequested,1);assert.equal(reversed,false);
+ await snap('process-reversal-otp.png');await fill('Verification code','123456');await click('Confirm reversal');
+ await until("document.body.innerText.includes('Batch successfully reversed')");assert.equal(reversed,true);
+ console.log('PASS: audit and reversal UI, Super Admin gate, OTP modal and confirmed success');
  await nav('/school-access#'+token);await until("document.body.innerText.includes('Send verification code')");await nav('/school-access#'+token);await until("document.body.innerText.includes('Send verification code')");assert.equal(challengeCalls,0);await click('Send verification code');await until("document.body.innerText.includes('Verify & open vacancies')");assert.equal(challengeCalls,1);await snap('guest-otp.png');await fill('Verification code','123456');await click('Verify & open vacancies');await until("document.body.innerText.includes('Maths Teacher') && document.body.innerText.includes('Science Teacher')");await snap('guest-vacancies.png');
  await click('Maths Teacher');await until("document.body.innerText.includes('Fictional Applicant')");await snap('guest-applicants.png');await nav('/school-access');await until("document.body.innerText.includes('Science Teacher')");
  short=true;await nav('/school-access');await until("document.body.innerText.includes('Your secure session has expired')");assert.equal(await ev("document.body.innerText.includes('Fictional Applicant')"),false);await click('Request a new access link');await until("document.body.innerText.includes('Check your email')");assert.equal(reissue,true);await snap('guest-expired.png');
