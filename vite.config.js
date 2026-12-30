@@ -54,6 +54,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cleanupOutdatedCaches: true,
+        navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/auth(?:\/|$)/, /^\/teachers(?:\/|$)/, /^\/uploads(?:\/|$)/, /^\/health(?:\/|$)/],
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp}'],
         // Only the device-specific iOS startup image is needed by each installation.
         globIgnores: ['startup/**'],

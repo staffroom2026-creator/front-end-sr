@@ -66,7 +66,7 @@ try{
  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"if(location.origin==='http://127.0.0.1:5187'&&location.pathname==='/internal-admin-dashboard'){sessionStorage.setItem('staffroom_token','mock-admin');sessionStorage.setItem('staffroom_user',JSON.stringify({user_id:'synthetic-admin',role:'police',full_name:'Synthetic Admin'}));}"});
  const ev=async e=>{const r=await cdp('Runtime.evaluate',{expression:e,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
  const snap=async n=>{const r=await cdp('Page.captureScreenshot',{format:'png'});await writeFile(path.join(output,n),Buffer.from(r.data,'base64'));};
- const until=async e=>{for(let i=0;i<100;i++){if(await ev(e))return;await sleep(300);}console.log(await ev("document.body.innerText.slice(0,1200)"));await snap('failure.png');throw Error(e);};
+ const until=async e=>{for(let i=0;i<100;i++){try{if(await ev(e))return;}catch{}await sleep(300);}console.log(await ev("document.body.innerText.slice(0,1200)"));await snap('failure.png');throw Error(e);};
  const click=async t=>ev("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim().includes("+JSON.stringify(t)+"))?.click()");
  const fill=async(label,value,index=0)=>ev("(()=>{const els=[...document.querySelectorAll('label')].filter(l=>l.textContent.trim().startsWith("+JSON.stringify(label)+"));const el=els["+index+"]?.querySelector('input,textarea');if(!el)throw Error('field missing');const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,"+JSON.stringify(value)+");el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})()");
  const nav=async p=>cdp('Page.navigate',{url:'http://127.0.0.1:'+port+p});
@@ -124,6 +124,7 @@ try{
  await ev("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('confirmed the school')).querySelector('input').click()");
  await snap('create-school.png');await click('Save school');await until("document.body.innerText.includes('Selected school: Fictional Cedar School')");
  assert.equal(created.school_name,'Fictional Cedar School');
+ assert.equal(await ev("[...document.querySelectorAll('h2')].find(h=>h.textContent.includes('Selected school: Fictional Cedar School')).parentElement.innerText.includes('SCH-SYNTHETIC')"),false,'Selected school card does not expose internal school ID');
  await ev("[...document.querySelectorAll('label')].find(l=>l.textContent.includes('authorized contact for school')).querySelector('input').click()");
  await fill('Vacancy title','Maths Teacher');await fill('Subject / role','Maths');await fill('Location','Benin');await fill('Application deadline','2027-01-30');await fill('Job description','Synthetic Maths opening');
  await click('Add another vacancy');await fill('Vacancy title','Science Teacher',1);await fill('Subject / role','Science',1);await fill('Location','Benin',1);await fill('Application deadline','2027-01-30',1);await fill('Job description','Synthetic Science opening',1);
