@@ -42,6 +42,7 @@ import {
   FiChevronDown,
 } from 'react-icons/fi';
 
+const auditLogNavItem = ['audit-log', 'Audit Log', FiClipboard];
 const navItems = [
   ['overview', 'Dashboard', FiGrid],
   ['jobs', 'Jobs', FiBriefcase],
@@ -53,7 +54,7 @@ const navItems = [
   ['reports', 'Reports', FiClipboard],
   ['notifications', 'Notifications', FiBell],
   ['settings', 'Settings', FiSettings],
-  ['audit-log', 'Audit Log', FiClipboard],
+  auditLogNavItem,
   ['process-reversal', 'Process Reversal', FiRefreshCw],
 ];
 
@@ -67,6 +68,19 @@ const operationsNav = [
 ];
 const isOperationsAdmin = (access, role = access?.admin_role) => !access?.is_super_admin && role === 'Operations Admin';
 const operationsSection = { jobs: 'overview', 'managed-recruitment': 'verification', 'audit-log': 'admin-management' };
+
+// "verification" is the existing Schools route. Its API requires schools.view.
+const staffNav = [
+  ['overview', 'Overview', FiGrid],
+  ['verification', 'Schools', FiShield],
+  ['teachers', 'Teachers', FiUsers],
+  ['jobs', 'Jobs', FiBriefcase],
+  ['reports', 'Reports', FiClipboard],
+  ['notifications', 'Notifications', FiBell],
+  ['settings', 'Settings', FiSettings],
+];
+// Support retains read-only audit history under reports.view.
+const supportNav = [...staffNav, auditLogNavItem];
 
 const JOBS_PER_PAGE = 5;
 const AUDIT_LOG_PER_PAGE = 20;
@@ -162,16 +176,28 @@ export default function InternalAdminDashboard() {
   const [roles, setRoles] = useState([]);
   const [createSchoolFirst, setCreateSchoolFirst] = useState(false);
   const [reversalId,setReversalId]=useState('');
+  const adminRole = access?.legacy ? overview.admin_role || user?.admin_role : access?.admin_role;
+  const isVerification = !access?.is_super_admin && adminRole === 'Verification Admin';
+  const isSupport = !access?.is_super_admin && (adminRole === 'Support Admin' || adminRole === 'Customer Support Admin');
+  const roleNav = isVerification ? staffNav : isSupport ? supportNav : null;
   const can = useCallback((module, action = 'view') => !!access?.permissions?.[module]?.[action], [access]);
   const canTab = useCallback(key => {
     if (!access) return false;
+    if (roleNav) {
+      // Apply the same rules to restored history entries and nested profiles.
+      if (key === 'managed-recruitment') return can('schools') && can('schools', 'create');
+      const parent = detailTabs[key] ?? key;
+      if (!roleNav.some(([tab]) => tab === parent)) return false;
+      if (access.legacy && parent === 'audit-log') return !!legacyViews.reports && !!legacyViews['audit-log'];
+      return access.legacy ? parent === 'overview' || !!legacyViews[parent] : can(tabScope[parent]);
+    }
     // Operations can read these views only with the matching server grant.
     // The separate invitation and role-management actions remain restricted.
     if (isOperationsAdmin(access) && ['overview', 'admin-management'].includes(key)) return can(tabScope[key]);
     if (access.legacy) return key === 'overview' || !!legacyViews[detailTabs[key] ?? key];
     if (['overview', 'admin-management', 'add-admin', 'role-management', 'process-reversal'].includes(key)) return access.is_super_admin;
     return can(tabScope[key]);
-  }, [access, can, legacyViews]);
+  }, [access, can, roleNav, legacyViews]);
   useEffect(()=>{
     if(!access||access.legacy)return;
     const flush=()=>flushObservations(processApi);
@@ -225,20 +251,21 @@ export default function InternalAdminDashboard() {
     });
     return () => { live = false; };
   }, [access?.is_super_admin]);
-  const adminRole = access?.legacy ? overview.admin_role || user?.admin_role : access?.admin_role;
   const isOperations = isOperationsAdmin(access, adminRole);
   const canReadOverview = !access?.legacy && canTab('overview');
-  const canReadAdmins = access?.legacy || canTab('admin-management');
+  const canReadAdmins = !roleNav && (access?.legacy || canTab('admin-management'));
   // Overview links to Jobs. Keep direct navigation for restricted accounts
   // that can view jobs but cannot open Overview.
   const useOperationsNav = isOperations && canTab('overview');
-  const visibleNav = (useOperationsNav ? operationsNav : navItems)
-    .filter(([key]) => canTab(key));
+  const sidebar = roleNav ?? (useOperationsNav ? operationsNav : navItems);
+  const visibleNav = sidebar.filter(([key]) => canTab(key));
   // Permission discovery (including the legacy API) must not add history entries.
   const firstTab = visibleNav[0]?.[0] || 'no-access';
   const requestedTab = chosenTab ?? firstTab;
   const activeTab = canTab(requestedTab) ? requestedTab : firstTab;
   const sectionTab = detailTabs[activeTab] || (activeTab === 'add-admin' ? 'admin-management' : activeTab);
+  const currentSection = useOperationsNav ? operationsSection[sectionTab] || sectionTab
+    : roleNav && sectionTab === 'managed-recruitment' ? 'verification' : sectionTab;
   const [activeJobFilter, setActiveJobFilter] = useState(defaultSections.jobs);
   const [activeJobPage, setActiveJobPage] = useState(1);
   const [selectedJob, setSelectedJob] = useState(null);
@@ -446,7 +473,7 @@ export default function InternalAdminDashboard() {
     return () => { live = false; };
   }, [access, can]);
 
-  const canReadAudit = access?.legacy ? legacyViews.reports : can('reports');
+  const canReadAudit = !isVerification && (access?.legacy ? legacyViews.reports : can('reports'));
   useEffect(() => {
     if (!canReadAudit) {
       setAuditLog([]);
@@ -698,7 +725,7 @@ export default function InternalAdminDashboard() {
         role={adminRole}
         navItems={visibleNav}
         activeTab={activeTab}
-        currentSection={useOperationsNav ? operationsSection[sectionTab] || sectionTab : sectionTab}
+        currentSection={currentSection}
         onNavigate={key => { if (key !== activeTab) setActiveTab(key); }}
         onLogout={logout}
         hasUnread={hasUnread}
