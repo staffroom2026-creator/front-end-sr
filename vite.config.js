@@ -1,10 +1,20 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { launchColor, pwaLaunch } from './scripts/pwa-launch.mjs'
 
+import { resolveApiOrigin } from './src/services/apiEnvironment.js'
+
+const localEnv = loadEnv('development', process.cwd(), 'VITE_')
+const proxyTarget = resolveApiOrigin({
+  development: true,
+  configured: process.env.VITE_API_BASE_URL || localEnv.VITE_API_BASE_URL || '',
+})
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_STAFFROOM_VERCEL_ENV': JSON.stringify(process.env.VERCEL_ENV || ''),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -60,27 +70,27 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'https://api.staffroomng.com',
+        target: proxyTarget,
         changeOrigin: true,
         secure: true,
       },
       '/teachers': {
-        target: 'https://api.staffroomng.com',
+        target: proxyTarget,
         changeOrigin: true,
         secure: true,
       },
       '/auth': {
-        target: 'https://api.staffroomng.com',
+        target: proxyTarget,
         changeOrigin: true,
         secure: true,
       },
       '/health': {
-        target: 'https://api.staffroomng.com',
+        target: proxyTarget,
         changeOrigin: true,
         secure: true,
       },
       '/uploads': {
-        target: 'https://api.staffroomng.com',
+        target: proxyTarget,
         changeOrigin: true,
         secure: true,
       },

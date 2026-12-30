@@ -13,7 +13,9 @@ export const managedRecruitment = {
   issue: (schoolId, body) => api.post(base + '/managed-schools/' + encodeURIComponent(schoolId) + '/guest-access', body),
   revoke: (schoolId) => api.delete(base + '/managed-schools/' + encodeURIComponent(schoolId) + '/guest-access'),
 };
-const apiOrigin = typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app') ? '' : API_BASE_URL;
+// Named team previews use their configured same-origin APIV1 proxy. Do not send
+// guest requests through the production rewrite on unrelated preview hosts.
+const apiOrigin = typeof window !== 'undefined' && window.location.hostname === 'front-end-sr.vercel.app' ? '' : API_BASE_URL;
 async function publicRequest(path, method = 'GET', body, binary = false) {
   const response = await fetch(apiOrigin + path, {
     method, credentials: 'include', cache: 'no-store',

@@ -1,10 +1,17 @@
 import axios from 'axios';
 
-const DEFAULT_API_BASE_URL = 'https://api.staffroomng.com';
+import { isTeamPreviewHost, resolveApiOrigin } from './apiEnvironment';
+
 const HTML_MARKER = '<!doctype html>';
-const resolvedBaseUrl = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL;
-export const API_ORIGIN = resolvedBaseUrl.replace(/\/$/, '');
-export const API_BASE_URL = import.meta.env.DEV ? '' : resolvedBaseUrl.replace(/\/$/, '');
+const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+export const API_ORIGIN = resolveApiOrigin({
+  hostname,
+  development: import.meta.env.DEV,
+  configured: import.meta.env.VITE_API_BASE_URL,
+  vercelEnvironment: import.meta.env.VITE_STAFFROOM_VERCEL_ENV,
+});
+// Same-origin Vite/Vercel team proxies preserve the guest session cookies.
+export const API_BASE_URL = import.meta.env.DEV || isTeamPreviewHost(hostname) ? '' : API_ORIGIN;
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
