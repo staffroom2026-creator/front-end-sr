@@ -32,13 +32,13 @@ export async function reloadLatestApp({ serviceWorker, cacheStorage, location } 
       const registrations = await serviceWorker.getRegistrations();
       await Promise.all(registrations.map(registration => registration.unregister().catch(() => false)));
     }
-  } catch {}
+  } catch { /* Unsupported or unavailable browser storage is not fatal. */ }
   try {
     if (cacheStorage?.keys) {
       const keys = await cacheStorage.keys();
       await Promise.all(keys.filter(key => /^(workbox-|staffroom)/i.test(key)).map(key => cacheStorage.delete(key).catch(() => false)));
     }
-  } catch {}
+  } catch { /* Unsupported or unavailable browser storage is not fatal. */ }
   if (location) {
     try {
       const url = new URL(location.href);
