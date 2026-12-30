@@ -13,6 +13,9 @@ import AdminSchoolProfile from '../components/internalAdmin/AdminSchoolProfile';
 import AdminTeachers from '../components/internalAdmin/AdminTeachers';
 import AdminTeacherProfile from '../components/internalAdmin/AdminTeacherProfile';
 import ManagedRecruitmentPanel from '../components/ManagedRecruitmentPanel';
+import { ProcessAuditPanel, ProcessReversalPanel } from '../components/AdminProcessPanels';
+import { flushObservations } from '../services/processObservations';
+import { api as processApi } from '../services/api';
 import InternalRoleManager from '../components/InternalRoleManager';
 import { managedRecruitment } from '../services/managedRecruitmentService';
 import {
@@ -50,6 +53,7 @@ const navItems = [
   ['notifications', 'Notifications', FiBell],
   ['settings', 'Settings', FiSettings],
   ['audit-log', 'Audit Log', FiClipboard],
+  ['process-reversal', 'Process Reversal', FiRefreshCw],
 ];
 
 const JOBS_PER_PAGE = 5;
@@ -138,13 +142,22 @@ export default function InternalAdminDashboard() {
   const dashboardRequest = useRef(0);
   const [roles, setRoles] = useState([]);
   const [createSchoolFirst, setCreateSchoolFirst] = useState(false);
+  const [reversalId,setReversalId]=useState('');
   const can = useCallback((module, action = 'view') => !!access?.permissions?.[module]?.[action], [access]);
   const canTab = useCallback(key => {
     if (!access) return false;
     if (access.legacy) return key === 'overview' || !!legacyViews[detailTabs[key] ?? key];
-    if (['overview', 'admin-management', 'add-admin', 'role-management'].includes(key)) return access.is_super_admin;
+    if (['overview', 'admin-management', 'add-admin', 'role-management', 'process-reversal'].includes(key)) return access.is_super_admin;
     return can(tabScope[key]);
   }, [access, can, legacyViews]);
+  useEffect(()=>{
+    if(!access||access.legacy)return;
+    const flush=()=>flushObservations(processApi);
+    flush();
+    window.addEventListener('online',flush);
+    const interval=setInterval(flush,15000);
+    return()=>{window.removeEventListener('online',flush);clearInterval(interval);};
+  },[access]);
   const inviteRoles = access?.legacy ? legacyInviteRoles : roles.filter(role => role.role_name !== 'Super Admin');
 
   useEffect(() => {
@@ -1321,13 +1334,16 @@ export default function InternalAdminDashboard() {
               </section>
             ) : activeTab === 'settings' ? (
               <InternalAdminSettings user={user} platformSettings={settings} onSavePlatformSetting={savePlatformSetting} onLogout={logout} />
+            ) : activeTab === 'process-reversal' ? (
+              <ProcessReversalPanel key={reversalId} initialId={reversalId}/>
             ) : activeTab === 'audit-log' ? (
               <section className="internal-admin-audit" aria-labelledby="internal-admin-audit-title">
+                {!access?.legacy&&<ProcessAuditPanel canReverse={access?.is_super_admin} onReverse={id=>{setReversalId(id);setActiveTab('process-reversal');}}/>}
                 <div className="internal-admin-audit-heading">
                   <div>
                     <div className="internal-admin-breadcrumb">Internal Admin <FiChevronRight size={12} /> Audit Log</div>
                     <h2 id="internal-admin-audit-title">Audit Log</h2>
-                    <p>Review recorded actions across the Staffroom admin workspace.</p>
+                    <p>Historical audit records from before process lifecycle tracking.</p>
                   </div>
                   <button type="button" className="internal-admin-audit-refresh" onClick={() => setAuditRefreshKey((key) => key + 1)} disabled={auditLoading}>
                     <FiRefreshCw size={15} className={auditLoading ? 'is-spinning' : ''} /> Refresh

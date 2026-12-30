@@ -5,7 +5,8 @@ import authHero from '../assets/auth-hero.webp';
 import BrandLogo from '../components/BrandLogo';
 import { useAuth } from '../context/authContext.js';
 import { schoolSetupFlag } from '../context/useSchoolSetup';
-import { apiErrorMessage } from '../services/api';
+import { apiErrorMessage, diagnoseLoginConnection } from '../services/api';
+import { reloadLatestApp } from '../services/networkDiagnostics';
 import { authService } from '../services/authService';
 import { profileService } from '../services/profileService';
 
@@ -61,6 +62,7 @@ export default function SignIn() {
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
+  const [connectionIssue, setConnectionIssue] = useState(false);
 
   const redirectToVerification = async (email, customMessage = 'Your email has not been verified. A new verification code has been sent to your email.') => {
     if (!email) {
@@ -86,6 +88,7 @@ export default function SignIn() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setConnectionIssue(false);
     setLoading(true);
 
     try {
@@ -181,7 +184,9 @@ export default function SignIn() {
         return;
       }
 
-      setError(apiErrorMessage(err, 'Login failed. Please try again.'));
+      const diagnosis = await diagnoseLoginConnection(err);
+      setConnectionIssue(Boolean(diagnosis));
+      setError(diagnosis?.message || apiErrorMessage(err, 'Login failed. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -300,7 +305,10 @@ export default function SignIn() {
 
               {/* Submit button */}
               {error && (
-                <div className="error-message" style={{ marginBottom: '12px', color: '#b91c1c', fontSize: '14px' }}>{error}</div>
+                <div className="error-message" role="alert" style={{ marginBottom: '12px', color: '#b91c1c', fontSize: '14px' }}>
+                  {error}
+                  {connectionIssue && <div><button type="button" style={{ marginTop: '8px', color: '#006044', textDecoration: 'underline', fontWeight: 600, background: 'transparent', border: 0, cursor: 'pointer' }} onClick={() => reloadLatestApp({ serviceWorker: navigator.serviceWorker, cacheStorage: window.caches, location: window.location })}>Reload latest app</button></div>}
+                </div>
               )}
 
               <button

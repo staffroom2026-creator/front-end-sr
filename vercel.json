@@ -1,20 +1,235 @@
 {
-  "rewrites": [
-    {
-      "source": "/api/:path*",
-      "destination": "https://api.staffroomng.com/api/:path*"
-    },
-    {
-      "source": "/teachers/:path*",
-      "destination": "https://api.staffroomng.com/teachers/:path*"
-    },
-    {
-      "source": "/uploads/:path*",
-      "destination": "https://api.staffroomng.com/uploads/:path*"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
-    }
-  ]
+    "rewrites":  [
+                     {
+                         "source":  "/api/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-sammie-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/api/:path*"
+                     },
+                     {
+                         "source":  "/teachers/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-sammie-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/teachers/:path*"
+                     },
+                     {
+                         "source":  "/auth/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-sammie-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/auth/:path*"
+                     },
+                     {
+                         "source":  "/health",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-sammie-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/health"
+                     },
+                     {
+                         "source":  "/uploads/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-sammie-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/uploads/:path*"
+                     },
+                     {
+                         "source":  "/api/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-godwin-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/api/:path*"
+                     },
+                     {
+                         "source":  "/teachers/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-godwin-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/teachers/:path*"
+                     },
+                     {
+                         "source":  "/auth/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-godwin-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/auth/:path*"
+                     },
+                     {
+                         "source":  "/health",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-godwin-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/health"
+                     },
+                     {
+                         "source":  "/uploads/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-godwin-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/uploads/:path*"
+                     },
+                     {
+                         "source":  "/api/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/api/:path*"
+                     },
+                     {
+                         "source":  "/teachers/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/teachers/:path*"
+                     },
+                     {
+                         "source":  "/auth/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/auth/:path*"
+                     },
+                     {
+                         "source":  "/health",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/health"
+                     },
+                     {
+                         "source":  "/uploads/:path*",
+                         "has":  [
+                                     {
+                                         "type":  "host",
+                                         "value":  "front-end-sr-git-dev-staffroom2026-creators-projects.vercel.app"
+                                     }
+                                 ],
+                         "destination":  "https://apiv1.staffroomng.com/uploads/:path*"
+                     },
+                     {
+                         "source":  "/api/:path*",
+                         "destination":  "https://api.staffroomng.com/api/:path*"
+                     },
+                     {
+                         "source":  "/teachers/:path*",
+                         "destination":  "https://api.staffroomng.com/teachers/:path*"
+                     },
+                     {
+                         "source":  "/uploads/:path*",
+                         "destination":  "https://api.staffroomng.com/uploads/:path*"
+                     },
+                     {
+                         "source":  "/(.*)",
+                         "destination":  "/index.html"
+                     }
+                 ],
+    "headers":  [
+                    {
+                        "source":  "/",
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-cache, no-store, must-revalidate"
+                                        }
+                                    ]
+                    },
+                    {
+                        "source":  "/signin",
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-cache, no-store, must-revalidate"
+                                        }
+                                    ]
+                    },
+                    {
+                        "source":  "/signup",
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-cache, no-store, must-revalidate"
+                                        }
+                                    ]
+                    },
+                    {
+                        "source":  "/verify-email",
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-cache, no-store, must-revalidate"
+                                        }
+                                    ]
+                    },
+                    {
+                        "source":  "/index.html",
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-cache, no-store, must-revalidate"
+                                        }
+                                    ]
+                    },
+                    {
+                        "source":  "/sw.js",
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-cache, no-store, must-revalidate"
+                                        }
+                                    ]
+                    },
+                    {
+                        "source":  "/registerSW.js",
+                        "headers":  [
+                                        {
+                                            "key":  "Cache-Control",
+                                            "value":  "no-cache, no-store, must-revalidate"
+                                        }
+                                    ]
+                    }
+                ]
 }
