@@ -142,7 +142,7 @@ function SchoolJobs({ id, jobs, jobCount, canViewJobs }) {
   );
 }
 
-export default function AdminSchoolProfile({ school, onBack, canEdit, canViewJobs, showMembership }) {
+export default function AdminSchoolProfile({ school, onBack, canEdit, canViewJobs, canViewApplications, canViewTeachers, showMembership }) {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -195,15 +195,14 @@ export default function AdminSchoolProfile({ school, onBack, canEdit, canViewJob
         <>
           <dl className="ia-sch-stats">
             {[
-              ['Total Teachers', stats.total_teachers ?? stats.teacher_count],
-              ['Active Jobs', stats.active_jobs],
-              ['Closed Jobs', stats.closed_jobs],
-              ['Applications', stats.applications_count ?? stats.total_applications],
+              ...(canViewTeachers ? [['Total Teachers', stats.total_teachers ?? stats.teacher_count]] : []),
+              ...(canViewJobs ? [['Active Jobs', stats.active_jobs], ['Closed Jobs', stats.closed_jobs]] : []),
+              ...(canViewApplications ? [['Applications', stats.applications_count ?? stats.total_applications]] : []),
             ].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count ?? '—'}</dd></div>)}
           </dl>
           <ActivityTimeline items={activityItems(profile, jobs, joined)} />
           <SchoolInformation school={info} />
-          <SchoolJobs id={id} jobs={jobs} jobCount={Number(stats.active_jobs || 0) + Number(stats.closed_jobs || 0)} canViewJobs={canViewJobs} />
+          {canViewJobs&&<SchoolJobs id={id} jobs={jobs} jobCount={Number(stats.active_jobs || 0) + Number(stats.closed_jobs || 0)} canViewJobs={canViewJobs} />}
           {showMembership && <SchoolMembershipPanel schoolId={id} />}
         </>
       )}

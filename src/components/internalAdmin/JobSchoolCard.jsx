@@ -32,7 +32,8 @@ export default function JobSchoolCard({ job, canViewSchool }) {
     return () => { current = false; };
   }, [schoolId, retry]);
 
-  const school = (schoolId && profile) || job.school_profile || {};
+  if(!canViewSchool)return <section className="ia-jd-card ia-jd-school"><div className="ia-jd-school-info"><div className="ia-jd-school-title"><h3>{job.school}</h3></div><p><MapPin size={14} aria-hidden="true" />{job.location}</p></div></section>;
+  const school = profile || job.school_profile || {};
   const name = school.school_name || school.name || job.school;
   const logo = assetUrl(school.logo_url || school.school_logo || job.school_logo);
   const cover = assetUrl(school.cover_url || job.school_cover);

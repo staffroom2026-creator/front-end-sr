@@ -12,7 +12,8 @@ let created=null,published=null,active=false,short=false,reissue=false,challenge
 let adminApi='denied',overviewCalls=0,canReadAdmins=false;
 let verificationPermissions={users:{view:true},schools:{view:true},jobs:{view:true},applications:{view:true},verification:{view:true}};
 let supportPermissions={users:{view:true},schools:{view:true},applications:{view:true},reports:{view:true}};
-let reversed=false,otpRequested=0,clientEvents=[];
+let reversed=false,otpRequested=0,clientEvents=[],activationAccepted=false;
+const operationsPermissions={users:{view:true},schools:{view:true},jobs:{view:true},applications:{view:true},reports:{view:true}};
 const token='a'.repeat(64), school={school_id:'SCH-SYNTHETIC',school_name:'Fictional Cedar School',state:'Edo',lga:'Benin',email:'school@example.invalid',registered:0,admin_status:'active'};
 const permissions={schools:{view:true,create:true,edit:true},jobs:{view:true,create:true,approve:true},guest_access:{view:true,create:true,edit:true}};
 const pendingJob={job_id:'REVIEW-1',title:'Biology Teacher',school_name:school.school_name,status:'pending_review'};
@@ -24,15 +25,19 @@ const mock=http(async(req,res)=>{
  if(url.pathname==='/api/internal-admin/me'){
    if(adminApi==='denied')status=403;
    else if(adminApi==='legacy')status=404;
+   else if(adminApi==='operations')data={admin_role:'Operations Admin',permissions:operationsPermissions,is_super_admin:false};
    else if(adminApi==='verification')data={admin_role:'Verification Admin',permissions:verificationPermissions,is_super_admin:false};
    else if(adminApi==='support')data={admin_role:'Support Admin',permissions:supportPermissions,is_super_admin:false};
    else if(adminApi==='super')data={admin_role:'Super Admin',permissions:{...permissions,reports:{view:true},users:{view:true},admins:{view:true}},is_super_admin:true};
    else data={admin_role:'Recruitment Operations',permissions,is_super_admin:false};
  }
+ else if(url.pathname==='/api/internal-admin/invitations/inspect'){assert.equal(body.token,token);data={email:'activation@example.invalid',admin_role:'Operations Admin'};}
+ else if(url.pathname==='/api/internal-admin/invitations/accept'){assert.equal(body.token,token);assert.equal(body.temporary_password,'TemporaryFixture');assert.equal(body.password,'NewFixturePassword');activationAccepted=true;data={user_id:'synthetic-admin',email:'activation@example.invalid'};}
+ else if(url.pathname==='/api/auth/login'){assert.equal(body.email,'activation@example.invalid');assert.equal(body.password,'NewFixturePassword');assert.ok(activationAccepted);data={token:'mock-admin',user:{user_id:'synthetic-admin',role:'police',full_name:'Synthetic Admin',email_verified:true},email_verified:true};}
  else if(url.pathname==='/api/internal-admin/process-observations'){clientEvents.push(...body.events);data={accepted:body.events.length};}
  else if(url.pathname==='/api/internal-admin/processes'){assert.ok(!url.searchParams.get('search')||url.searchParams.get('search')==='BAT-SYNTHETIC');data={items:[{process_id:'PRC-SYNTHETIC',action:'ManagedRecruitmentController@publish',actor_id:'synthetic-admin',batch_id:'BAT-SYNTHETIC',started_at:'2026-12-30 07:00:00',status:'completed',events:[{event_type:'started',created_at:'2026-12-30 07:00:00'},{event_type:'completed',created_at:'2026-12-30 07:00:01'}]}],total:1,last_page:1};}
  else if(url.pathname==='/api/internal-admin/audit-log')data={audit_log:[],pagination:{total:0,last_page:1}};
- else if(url.pathname==='/api/internal-admin/admins/invitations')data={invitations:[],pagination:{total:0,last_page:1}};
+ else if(url.pathname==='/api/internal-admin/admins/invitations'){if(['super','legacy'].includes(adminApi))data={invitations:[],pagination:{total:0,last_page:1}};else status=403;}
  else if(url.pathname==='/api/internal-admin/roles')data={roles:[]};
  else if(url.pathname==='/api/internal-admin/reports')data={reports:[],pagination:{total:0,last_page:1}};
  else if(url.pathname==='/api/internal-admin/notifications')data={notifications:[]};
@@ -42,11 +47,20 @@ const mock=http(async(req,res)=>{
  else if(url.pathname==='/api/internal-admin/process-reversals/BAT-SYNTHETIC/confirm'){assert.equal(body.challenge_id,'REV-SYNTHETIC');assert.equal(body.code,'123456');reversed=true;data={batch_id:'BAT-SYNTHETIC',reversed:true};}
  else if(url.pathname==='/api/internal-admin/overview'){
    overviewCalls++;
-   data={stats:{total_teachers:781,pending_reviews:1},pending_jobs:[pendingJob],job_summary:{pending:1}};
+   const grant=adminApi==='verification'?verificationPermissions:adminApi==='support'?supportPermissions:adminApi==='operations'?operationsPermissions:{users:{view:true},schools:{view:true},jobs:{view:true},reports:{view:true},verification:{view:true}};
+   if(!grant.users?.view&&adminApi!=='legacy')status=403;
+   else {
+     data={stats:{total_teachers:781}};
+     if(grant.schools?.view)data.stats.total_schools=21;
+     if(grant.jobs?.view){data.stats.active_jobs=24;data.stats.pending_reviews=1;data.pending_jobs=[pendingJob];data.job_summary={pending:1};}
+     if(grant.verification?.view&&grant.schools?.view)data.quick_stats={verification_requests:2};
+     if(grant.reports?.view)data.quick_stats={...data.quick_stats,new_reports:adminApi==='support'?0:3};
+     if(['legacy','super'].includes(adminApi))data.recent_activity=[];
+   }
  }
  else if(url.pathname==='/api/internal-admin/jobs/REVIEW-1')data=pendingJob;
  else if(url.pathname==='/api/internal-admin/admins'){
-   if(canReadAdmins)data={admins:[{admin_id:'ADMIN-1',full_name:'Test Administrator',status:'suspended'}]};
+   if(canReadAdmins&&['super','legacy'].includes(adminApi))data={admins:[{admin_id:'ADMIN-1',full_name:'Test Administrator',status:'suspended'}]};
    else status=403;
  }
  else if(url.pathname==='/api/internal-admin/managed-schools'){if(req.method==='POST'){created=body;data=school;}else data={schools:created?[school]:[],total:created?1:0};}
@@ -137,6 +151,9 @@ try{
  await until("document.querySelector('.ia-overview')?.innerText.includes('781')");
  const sidebarLabels=()=>ev("[...document.querySelectorAll('.internal-admin-nav button')].map(b=>b.textContent.trim())");
  assert.deepEqual(await sidebarLabels(),['Overview','Schools','Teachers','Jobs','Notifications']);
+ assert.equal(await ev("document.querySelector('.ia-overview').textContent.includes('Verification req.')"),true);
+ assert.equal(await ev("document.querySelector('.ia-overview').textContent.includes('New reports')"),false);
+ assert.equal(await ev("document.querySelector('.ia-overview').innerText.includes('Recent Activity')"),false);
  await click('Teachers');
  await until("document.querySelector('main table')?.innerText.includes('Test Teacher')");
  await click('View Profile');
@@ -160,6 +177,11 @@ try{
  await until("document.querySelector('.ia-overview')?.innerText.includes('781')");
  assert.deepEqual(await sidebarLabels(),['Overview','Schools','Teachers','Reports','Notifications','Audit Log']);
  assert.equal(await ev("!!document.querySelector('.ia-overview table')"),false);
+ assert.equal(await ev("document.querySelector('.ia-overview').innerText.includes('Active Jobs')"),false);
+ assert.equal(await ev("document.querySelector('.ia-overview').innerText.includes('Job Status Summary')"),false);
+ assert.equal(await ev("document.querySelector('.ia-overview').textContent.includes('New reports')"),true);
+ assert.equal(await ev("Array.from(document.querySelectorAll('.ia-quick-stats .ia-box')).find(el=>el.textContent.includes('New reports'))?.querySelector('strong')?.textContent"),'0','Authorized real zero stays visible');
+ assert.equal(await ev("document.querySelector('.ia-overview').innerText.includes('Recent Activity')"),false);
  await click('Reports');
  await until("document.querySelector('main')?.innerText.includes('Reports & Moderation')");
  await click('Audit Log');
@@ -182,6 +204,17 @@ try{
  assert.deepEqual(await sidebarLabels(),['Reports','Audit Log']);
  assert.equal(await ev("!!document.querySelector('.ia-notifications')"),false);
  console.log('PASS: Support Admin overview, sidebar, history and permission changes');
+ adminApi='operations';await ev("history.replaceState(null,'')");await nav('/internal-admin-dashboard');
+ await until("document.querySelector('.ia-overview')?.innerText.includes('781')");
+ assert.deepEqual(await sidebarLabels(),['Overview','Schools','Teachers','Reports','Notifications','Audit Log']);
+ assert.equal(await ev("document.querySelector('.ia-overview').innerText.includes('Active Jobs')"),true);
+ assert.equal(await ev("document.querySelector('.ia-overview').textContent.includes('Verification req.')"),false);
+ assert.equal(await ev("document.querySelector('.ia-overview').innerText.includes('Recent Activity')"),false);
+ await snap('operations-overview.png');
+ await nav('/internal-admin/activate#'+token);await until("document.querySelector('#activation-email')?.value==='activation@example.invalid'");
+ await ev("document.querySelector('#temporary_password').value='TemporaryFixture';document.querySelector('#password').value='NewFixturePassword';");
+ await click('Activate Your Account');await until("location.pathname==='/internal-admin-dashboard' && document.querySelector('.ia-activation-welcome')?.innerText.includes('Operations Admin')");
+ assert.equal(activationAccepted,true);await snap('activation-welcome.png');console.log('PASS: Operations Admin actual UI, activation and correct role welcome');
  adminApi='modern';
  await nav('/internal-admin-dashboard');await until("document.body.innerText.includes('Managed Opportunities')");
  assert.equal(await ev("document.querySelector('.internal-admin-nav').innerText.includes('Admin Management')"),false);

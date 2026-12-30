@@ -111,9 +111,18 @@ function ReviewQueue({ jobs, onReview, onViewAll }) {
   );
 }
 
-export default function AdminOverview({ overview, canViewJobs, onJobs, onReview, welcomeUser }) {
+export default function AdminOverview({ overview, canViewJobs, canViewSchools, canViewReports, canViewVerification, canViewActivity, onJobs, onReview, welcomeUser, welcomeRole }) {
   const { stats, job_summary, quick_stats, pending_jobs, recent_activity } = overview;
   const firstName = welcomeUser?.first_name || welcomeUser?.full_name?.trim().split(/\s+/)[0];
+  const hasMetric = (data,key) => data?.[key] != null && Number.isFinite(Number(data[key]));
+  const allowedTotals=totals.filter(([key])=>hasMetric(stats,key)&&(key==='total_teachers'||(key==='total_schools'?canViewSchools:canViewJobs)));
+  const allowedStatuses=canViewJobs ? statuses.filter(([key])=>hasMetric(job_summary,key)) : [];
+  const verification=canViewVerification&&canViewSchools&&hasMetric(quick_stats,'verification_requests');
+  const reports=canViewReports&&hasMetric(quick_stats,'new_reports');
+  const hasQueue=canViewJobs&&Array.isArray(pending_jobs);
+  const hasActivity=canViewActivity&&Array.isArray(recent_activity);
+  const hasPrimary=allowedStatuses.length>0||hasQueue;
+  const hasSecondary=verification||reports||hasActivity;
   return (
     <div className="ia-overview">
       {welcomeUser ? (
@@ -121,54 +130,54 @@ export default function AdminOverview({ overview, canViewJobs, onJobs, onReview,
           <FiCheck size={44} aria-hidden="true" />
           <div>
             <strong>Welcome to Staffroom{firstName && `, ${firstName}`}!</strong>
-            <p>Your account has been activated successfully. You're signed in as an Operations Admin.</p>
+            <p>Your account has been activated successfully.{welcomeRole && ` Your role is ${welcomeRole}.`}</p>
           </div>
         </div>
       ) : <div className="ia-crumb">Dashboard <FiChevronRight size={14} aria-hidden="true" /></div>}
       <h1>Overview</h1>
-      <p className="ia-subtitle">Monitor Staffroom activity and review jobs submitted by schools.</p>
+      <p className="ia-subtitle">Monitor Staffroom activity within your assigned permissions.</p>
       {stats && <>
-        <section className="ia-totals" aria-label="Platform totals">
-          {totals.map(([key, label, hint, Icon]) => (
+        {allowedTotals.length>0&&<section className="ia-totals" style={{'--ia-total-columns':allowedTotals.length}} aria-label="Platform totals">
+          {allowedTotals.map(([key, label, hint, Icon]) => (
             <div key={key} className={'ia-box ia-total ' + key}>
               <h2>{label}{createElement(Icon, { size: 24, 'aria-hidden': true })}</h2>
-              <strong>{number.format(stats[key] ?? 0)}</strong>
+              <strong>{number.format(stats[key])}</strong>
               <small>{hint}</small>
             </div>
           ))}
-        </section>
-        <div className="ia-overview-columns">
-          <div className="ia-primary-column">
-            <section className="ia-box ia-job-summary">
+        </section>}
+        {(hasPrimary||hasSecondary)&&<div className={'ia-overview-columns'+(!hasPrimary||!hasSecondary?' is-single':'')}>
+          {hasPrimary&&<div className="ia-primary-column">
+            {allowedStatuses.length>0&&<section className="ia-box ia-job-summary">
               <h2>Job Status Summary</h2>
               <div className="ia-status-grid">
-                {statuses.map(([key, label, filter]) => (
+                {allowedStatuses.map(([key, label, filter]) => (
                   <button type="button" className={key} key={key}
                     disabled={!canViewJobs} onClick={() => onJobs(filter)}>
-                    <strong>{number.format(job_summary?.[key] ?? 0)}</strong>
+                    <strong>{number.format(job_summary[key])}</strong>
                     <span>{label}</span>
                   </button>
                 ))}
               </div>
-            </section>
-            {canViewJobs && <ReviewQueue jobs={pending_jobs || []} onReview={onReview} onViewAll={() => onJobs('Pending Review')} />}
-          </div>
-          <div className="ia-secondary-column">
-            <section className="ia-quick-stats" aria-label="Verification and reports">
-              <div className="ia-box">
+            </section>}
+            {hasQueue && <ReviewQueue jobs={pending_jobs} onReview={onReview} onViewAll={() => onJobs('Pending Review')} />}
+          </div>}
+          {hasSecondary&&<div className="ia-secondary-column">
+            {(verification||reports)&&<section className={'ia-quick-stats'+(!(verification&&reports)?' is-single':'')} aria-label="Verification and reports">
+              {verification&&<div className="ia-box">
                 <MdOutlineVerifiedUser size={18} aria-hidden="true" />
-                <strong>{number.format(quick_stats?.verification_requests ?? 0)}</strong>
+                <strong>{number.format(quick_stats.verification_requests)}</strong>
                 <span>Verification req.</span>
-              </div>
-              <div className="ia-box">
+              </div>}
+              {reports&&<div className="ia-box">
                 <MdOutlineAssessment size={18} aria-hidden="true" />
-                <strong>{number.format(quick_stats?.new_reports ?? 0)}</strong>
+                <strong>{number.format(quick_stats.new_reports)}</strong>
                 <span>New reports</span>
-              </div>
-            </section>
-            <RecentActivity activities={recent_activity || []} />
-          </div>
-        </div>
+              </div>}
+            </section>}
+            {hasActivity&&<RecentActivity activities={recent_activity} />}
+          </div>}
+        </div>}
       </>}
     </div>
   );
