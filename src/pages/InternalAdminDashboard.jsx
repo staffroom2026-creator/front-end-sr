@@ -60,14 +60,15 @@ const navItems = [
 
 const operationsNav = [
   ['overview', 'Overview', FiGrid],
-  ['admin-management', 'Admin Management', FiBriefcase],
   ['verification', 'Schools', FiShield],
   ['teachers', 'Teachers', FiUsers],
+  ['reports', 'Reports', FiClipboard],
   ['notifications', 'Notifications', FiBell],
   ['settings', 'Settings', FiSettings],
+  auditLogNavItem,
 ];
 const isOperationsAdmin = (access, role = access?.admin_role) => !access?.is_super_admin && role === 'Operations Admin';
-const operationsSection = { jobs: 'overview', 'managed-recruitment': 'verification', 'audit-log': 'admin-management' };
+const operationsSection = { jobs: 'overview', 'managed-recruitment': 'verification' };
 
 // "verification" is the existing Schools route. Its API requires schools.view.
 const staffNav = [
@@ -191,11 +192,9 @@ export default function InternalAdminDashboard() {
       if (access.legacy && parent === 'audit-log') return !!legacyViews.reports && !!legacyViews['audit-log'];
       return access.legacy ? parent === 'overview' || !!legacyViews[parent] : can(tabScope[parent]);
     }
-    // Operations can read these views only with the matching server grant.
-    // The separate invitation and role-management actions remain restricted.
-    if (isOperationsAdmin(access) && ['overview', 'admin-management'].includes(key)) return can(tabScope[key]);
+    if (!access.legacy && key === 'overview') return can('users');
     if (access.legacy) return key === 'overview' || !!legacyViews[detailTabs[key] ?? key];
-    if (['overview', 'admin-management', 'add-admin', 'role-management', 'process-reversal'].includes(key)) return access.is_super_admin;
+    if (['admin-management', 'add-admin', 'role-management', 'process-reversal'].includes(key)) return access.is_super_admin;
     return can(tabScope[key]);
   }, [access, can, roleNav, legacyViews]);
   useEffect(()=>{
@@ -223,6 +222,7 @@ export default function InternalAdminDashboard() {
       } catch (error) {
         if (!live) return;
         setAccess(null);
+        setOverview({});
         setLegacyViews({});
         setAccessError(error.response?.status === 403
           ? 'This account does not have access to the internal admin dashboard.'
@@ -253,7 +253,7 @@ export default function InternalAdminDashboard() {
   }, [access?.is_super_admin]);
   const isOperations = isOperationsAdmin(access, adminRole);
   const canReadOverview = !access?.legacy && canTab('overview');
-  const canReadAdmins = !roleNav && (access?.legacy || canTab('admin-management'));
+  const canReadAdmins = access?.legacy ? !roleNav : access?.is_super_admin === true;
   // Overview links to Jobs. Keep direct navigation for restricted accounts
   // that can view jobs but cannot open Overview.
   const useOperationsNav = isOperations && canTab('overview');
@@ -431,6 +431,7 @@ export default function InternalAdminDashboard() {
       const jobsPayload = unwrap(jobsResponse);
       const invitationsPayload = unwrap(invitationsResponse);
       if (overviewResponse) setOverview(unwrap(overviewResponse));
+      else if (!access.legacy) setOverview({});
       setJobs(collection(jobsPayload, ['jobs', 'items']).map(normalizeJob));
       const nextAdmins = collection(adminsPayload, ['admins', 'items']).map(normalizeAdmin);
       const nextInvitations = collection(invitationsPayload, ['invitations', 'items'])
@@ -764,6 +765,8 @@ export default function InternalAdminDashboard() {
                 onBack={() => { setSelectedSchool(null); setActiveTab('verification'); }}
                 canEdit={access.legacy || can('schools', 'edit')}
                 canViewJobs={canTab('jobs')}
+                canViewApplications={access.legacy || can('applications')}
+                canViewTeachers={access.legacy || can('users')}
                 showMembership={!access.legacy && can('schools', 'edit')}
               />
             ) : activeTab === 'teacher-profile' && selectedTeacher ? (
@@ -776,7 +779,9 @@ export default function InternalAdminDashboard() {
               />
             ) : activeTab === 'overview' ? (
               <AdminOverview overview={overview} canViewJobs={canTab('jobs')} onJobs={showJobs} onReview={openJobReview}
-                welcomeUser={isOperations && justActivated && !chosenTab ? user : null} />
+                canViewSchools={access.legacy || can('schools')} canViewReports={access.legacy || can('reports')}
+                canViewVerification={access.legacy || can('verification')} canViewActivity={access.legacy || access.is_super_admin}
+                welcomeUser={justActivated && !chosenTab ? user : null} welcomeRole={adminRole} />
             ) : activeTab === 'jobs' ? (
               <AdminJobs
                 jobs={jobs}

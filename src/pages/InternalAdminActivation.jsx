@@ -145,7 +145,7 @@ function ActivationForm({ token }) {
               </div>
               <PasswordField label="Temporary Password" temporary disabled={disabled}
                 placeholder="Paste temporary password" />
-              <PasswordField label="Confirm New Password" disabled={disabled} placeholder="Confirm your new password" />
+              <PasswordField label="New Password" disabled={disabled} placeholder="Confirm your new password" />
               {error && <p className="activation-error" role="alert">{error}</p>}
               <button className="activation-submit" disabled={disabled} type="submit">
                 {status === 'activating' ? 'Activating…' : status === 'signing-in' ? 'Signing in…' : 'Activate Your Account'}
