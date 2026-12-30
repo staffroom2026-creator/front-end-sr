@@ -38,7 +38,7 @@ const clearAuthState = (shouldRedirect = false) => {
 
   if (shouldRedirect) {
     const currentPath = window.location.pathname;
-    const authPages = ['/signin', '/signup', '/verify-email'];
+    const authPages = ['/signin', '/signup', '/verify-email', '/internal-admin/activate'];
 
     if (!authPages.includes(currentPath)) {
       window.location.href = '/signin';

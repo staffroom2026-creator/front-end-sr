@@ -62,7 +62,7 @@ function getInstallInstructions() {
 
 export default function PwaInstallSnackbar() {
   const { pathname, state } = useLocation();
-  const inSignup = pathname === '/signup' || pathname.startsWith('/sch-info') ||
+  const inSignup = pathname === '/signup' || pathname === '/internal-admin/activate' || pathname.startsWith('/sch-info') ||
     (['/verify-email', '/signin'].includes(pathname) && state?.role === 'school');
   const installPrompt = useSyncExternalStore(
     subscribeToInstallPrompt,

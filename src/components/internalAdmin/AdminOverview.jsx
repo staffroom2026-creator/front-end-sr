@@ -3,7 +3,7 @@ import {
   MdAccessTimeFilled, MdOutlineAssessment, MdOutlineBusiness, MdOutlineSchool,
   MdOutlineVerifiedUser, MdOutlineWorkHistory,
 } from 'react-icons/md';
-import { FiArrowRight, FiCheckCircle, FiChevronRight, FiClock, FiFilePlus, FiUserCheck, FiXCircle, FiActivity } from 'react-icons/fi';
+import { FiArrowRight, FiCheck, FiCheckCircle, FiChevronRight, FiClock, FiFilePlus, FiUserCheck, FiXCircle, FiActivity } from 'react-icons/fi';
 import './AdminOverview.css';
 
 const number = new Intl.NumberFormat('en');
@@ -111,11 +111,20 @@ function ReviewQueue({ jobs, onReview, onViewAll }) {
   );
 }
 
-export default function AdminOverview({ overview, canViewJobs, onJobs, onReview }) {
+export default function AdminOverview({ overview, canViewJobs, onJobs, onReview, welcomeUser }) {
   const { stats, job_summary, quick_stats, pending_jobs, recent_activity } = overview;
+  const firstName = welcomeUser?.first_name || welcomeUser?.full_name?.trim().split(/\s+/)[0];
   return (
     <div className="ia-overview">
-      <div className="ia-crumb">Dashboard <FiChevronRight size={14} aria-hidden="true" /></div>
+      {welcomeUser ? (
+        <div className="ia-activation-welcome" role="status">
+          <FiCheck size={44} aria-hidden="true" />
+          <div>
+            <strong>Welcome to Staffroom{firstName && `, ${firstName}`}!</strong>
+            <p>Your account has been activated successfully. You're signed in as an Operations Admin.</p>
+          </div>
+        </div>
+      ) : <div className="ia-crumb">Dashboard <FiChevronRight size={14} aria-hidden="true" /></div>}
       <h1>Overview</h1>
       <p className="ia-subtitle">Monitor Staffroom activity and review jobs submitted by schools.</p>
       {stats && <>

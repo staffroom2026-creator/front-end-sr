@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import AdminFrame from '../components/internalAdmin/AdminFrame';
 import useDashboardHistory from '../hooks/useDashboardHistory';
 import AdminOverview from '../components/internalAdmin/AdminOverview';
@@ -55,6 +56,17 @@ const navItems = [
   ['audit-log', 'Audit Log', FiClipboard],
   ['process-reversal', 'Process Reversal', FiRefreshCw],
 ];
+
+const operationsNav = [
+  ['overview', 'Overview', FiGrid],
+  ['admin-management', 'Admin Management', FiBriefcase],
+  ['verification', 'Schools', FiShield],
+  ['teachers', 'Teachers', FiUsers],
+  ['notifications', 'Notifications', FiBell],
+  ['settings', 'Settings', FiSettings],
+];
+const isOperationsAdmin = (access, role = access?.admin_role) => !access?.is_super_admin && role === 'Operations Admin';
+const operationsSection = { jobs: 'overview', 'managed-recruitment': 'verification', 'audit-log': 'admin-management' };
 
 const JOBS_PER_PAGE = 5;
 const AUDIT_LOG_PER_PAGE = 20;
@@ -133,6 +145,13 @@ const adminRowKey = admin => admin.invitation_id != null
 
 export default function InternalAdminDashboard() {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [justActivated] = useState(() => location.state?.justActivated === true);
+  useEffect(() => {
+    if (location.state?.justActivated) navigate(location.pathname, { replace: true });
+  }, [location, navigate]);
+
   const [chosenTab, setActiveTab] = useState(null);
   const [overview, setOverview] = useState({});
   const [access, setAccess] = useState(null);
@@ -146,6 +165,9 @@ export default function InternalAdminDashboard() {
   const can = useCallback((module, action = 'view') => !!access?.permissions?.[module]?.[action], [access]);
   const canTab = useCallback(key => {
     if (!access) return false;
+    // Operations can read these views only with the matching server grant.
+    // The separate invitation and role-management actions remain restricted.
+    if (isOperationsAdmin(access) && ['overview', 'admin-management'].includes(key)) return can(tabScope[key]);
     if (access.legacy) return key === 'overview' || !!legacyViews[detailTabs[key] ?? key];
     if (['overview', 'admin-management', 'add-admin', 'role-management', 'process-reversal'].includes(key)) return access.is_super_admin;
     return can(tabScope[key]);
@@ -203,11 +225,20 @@ export default function InternalAdminDashboard() {
     });
     return () => { live = false; };
   }, [access?.is_super_admin]);
-  const visibleNav = navItems.filter(([key])=>canTab(key));
+  const adminRole = access?.legacy ? overview.admin_role || user?.admin_role : access?.admin_role;
+  const isOperations = isOperationsAdmin(access, adminRole);
+  const canReadOverview = !access?.legacy && canTab('overview');
+  const canReadAdmins = access?.legacy || canTab('admin-management');
+  // Overview links to Jobs. Keep direct navigation for restricted accounts
+  // that can view jobs but cannot open Overview.
+  const useOperationsNav = isOperations && canTab('overview');
+  const visibleNav = (useOperationsNav ? operationsNav : navItems)
+    .filter(([key]) => canTab(key));
   // Permission discovery (including the legacy API) must not add history entries.
   const firstTab = visibleNav[0]?.[0] || 'no-access';
   const requestedTab = chosenTab ?? firstTab;
   const activeTab = canTab(requestedTab) ? requestedTab : firstTab;
+  const sectionTab = detailTabs[activeTab] || (activeTab === 'add-admin' ? 'admin-management' : activeTab);
   const [activeJobFilter, setActiveJobFilter] = useState(defaultSections.jobs);
   const [activeJobPage, setActiveJobPage] = useState(1);
   const [selectedJob, setSelectedJob] = useState(null);
@@ -350,12 +381,12 @@ export default function InternalAdminDashboard() {
     setLoadError('');
     try {
       const { responses, error } = await readSections([
-        access.is_super_admin ? internalAdminService.getOverview() : null,
+        canReadOverview ? internalAdminService.getOverview() : null,
         access.legacy || can('jobs') ? internalAdminService.getJobs({ status: activeJobFilter === 'All' ? undefined : activeJobFilter.toLowerCase().replace(/ /g, '_'), page: activeJobPage, per_page: JOBS_PER_PAGE }) : null,
         access.legacy ? internalAdminService.getSchools({ page: 1, per_page: 1 }) : null,
         access.legacy ? internalAdminService.getTeachers({ page: 1, per_page: 1 }) : null,
-        access.legacy || access.is_super_admin ? internalAdminService.getAdmins({ search: adminSearch || undefined, role: adminRoleFilter === 'All Roles' ? undefined : adminRoleFilter, status: adminStatusFilter === 'All Statuses' ? undefined : adminStatusFilter, page: adminPage, per_page: 10 }) : null,
-        access.legacy || access.is_super_admin ? internalAdminService.getInvitations({ page: adminPage, per_page: 10 }) : null,
+        canReadAdmins ? internalAdminService.getAdmins({ search: adminSearch || undefined, role: adminRoleFilter === 'All Roles' ? undefined : adminRoleFilter, status: adminStatusFilter === 'All Statuses' ? undefined : adminStatusFilter, page: adminPage, per_page: 10 }) : null,
+        canReadAdmins ? internalAdminService.getInvitations({ page: adminPage, per_page: 10 }) : null,
       ], access.legacy);
       if (request !== dashboardRequest.current) return;
       const [overviewResponse, jobsResponse, schoolsResponse, teachersResponse, adminsResponse, invitationsResponse] = responses;
@@ -386,7 +417,7 @@ export default function InternalAdminDashboard() {
     } finally {
       if (request === dashboardRequest.current) setIsLoading(false);
     }
-  }, [access, can, user?.user_id, activeJobFilter, activeJobPage, adminSearch, adminRoleFilter, adminStatusFilter, adminPage, normalizeJob, normalizeAdmin]);
+  }, [access, can, canReadAdmins, canReadOverview, user?.user_id, activeJobFilter, activeJobPage, adminSearch, adminRoleFilter, adminStatusFilter, adminPage, normalizeJob, normalizeAdmin]);
 
   useEffect(() => {
     loadDashboardData();
@@ -664,10 +695,10 @@ export default function InternalAdminDashboard() {
     <div className="internal-admin-shell">
       <AdminFrame
         user={user}
-        role={access?.admin_role}
+        role={adminRole}
         navItems={visibleNav}
         activeTab={activeTab}
-        currentSection={detailTabs[activeTab] || (activeTab === 'add-admin' ? 'admin-management' : activeTab)}
+        currentSection={useOperationsNav ? operationsSection[sectionTab] || sectionTab : sectionTab}
         onNavigate={key => { if (key !== activeTab) setActiveTab(key); }}
         onLogout={logout}
         hasUnread={hasUnread}
@@ -717,7 +748,8 @@ export default function InternalAdminDashboard() {
                 canViewApplications={access.legacy || can('applications')}
               />
             ) : activeTab === 'overview' ? (
-              <AdminOverview overview={overview} canViewJobs={canTab('jobs')} onJobs={showJobs} onReview={openJobReview} />
+              <AdminOverview overview={overview} canViewJobs={canTab('jobs')} onJobs={showJobs} onReview={openJobReview}
+                welcomeUser={isOperations && justActivated && !chosenTab ? user : null} />
             ) : activeTab === 'jobs' ? (
               <AdminJobs
                 jobs={jobs}
@@ -1255,7 +1287,7 @@ export default function InternalAdminDashboard() {
                           {admin.created}
                         </span>
                         <div className="internal-admin-admin-actions" role="cell">
-                          {access.legacy ? (
+                          {access.legacy || !access.is_super_admin ? (
                             <button type="button" onClick={() => setSelectedAdmin(admin)}>View</button>
                           ) : admin.status === 'Pending' ? (
                             <>

@@ -1,0 +1,163 @@
+.admin-activation {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 76px 20px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  background:
+    radial-gradient(ellipse 65% 75% at -27% -52%, #f0eeee 99.8%, transparent 100%),
+    radial-gradient(ellipse 85% 95% at 135% 157%, #f0eeee 99.8%, transparent 100%),
+    #f4f5f5;
+  color: #525252;
+  font-family: Inter, 'DM Sans', sans-serif;
+}
+.activation-home { position: absolute; top: 26px; left: 24px; }
+.activation-home img { width: 180px; }
+.activation-card {
+  width: min(540px, 100%);
+  min-width: 0;
+  padding: 44px;
+  text-align: center;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 15px 35px -12px #17201c20;
+}
+.activation-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 34px;
+  letter-spacing: -.04em;
+}
+.activation-brand svg { color: #00db3b; font-size: 32px; }
+.activation-card h1 {
+  margin: 24px 0 10px;
+  font: 700 28px/36px Inter, 'DM Sans', sans-serif;
+  letter-spacing: -.04em;
+}
+.activation-card > p { max-width: 394px; margin-inline: auto; font-size: 15px; line-height: 24px; }
+.activation-instructions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  margin: 24px 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #ebebeb;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.activation-instructions > svg { flex: none; font-size: 20px; }
+.activation-instructions strong { display: block; margin-bottom: 4px; font-size: 14px; font-weight: 600; }
+.activation-card form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; text-align: left; font-size: 14px; }
+.activation-card label { display: block; margin-bottom: 8px; font-weight: 600; line-height: 20px; }
+.activation-card label span { color: #e32016; }
+.activation-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  padding-left: 14px;
+}
+.activation-input:focus-within { border-color: #128333; box-shadow: 0 0 0 3px #12833316; }
+.activation-input > svg { flex: none; font-size: 16px; }
+.activation-input input { flex: 1; min-width: 0; height: 100%; outline: none; background: transparent; }
+.activation-input input::placeholder { color: #616161; }
+.activation-input input:placeholder-shown { text-overflow: ellipsis; }
+.activation-input.is-readonly { background: #ebebeb; padding-right: 14px; }
+.activation-input.is-readonly input { text-overflow: ellipsis; }
+.activation-input.is-readonly span {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 20px;
+  font-weight: 500;
+  background: #f8f8f8;
+  padding: 1px 10px;
+  border-radius: 16px;
+}
+.activation-input.is-readonly svg { flex: none; }
+.admin-activation button:enabled { cursor: pointer; }
+.activation-input button, .activation-toast button { display: grid; place-items: center; width: 42px; height: 42px; font-size: 16px; }
+.activation-card .activation-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+  min-height: 50px;
+  border-radius: 8px;
+  background: #23df54;
+  color: #171e21;
+  font-weight: 600;
+  font-size: 16px;
+}
+.activation-card form .activation-submit { margin-top: 12px; }
+.activation-submit:hover { background: #20d24f; }
+.activation-submit:disabled { cursor: wait; }
+.activation-error { color: #ae2424; overflow-wrap: anywhere; }
+.activation-toast {
+  position: fixed;
+  right: 3.25vw;
+  top: 84px;
+  z-index: 2;
+  width: min(356px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  padding: 10px 8px 10px 16px;
+  gap: 10px;
+  border-radius: 16px;
+  border: 1px solid #c9ccca;
+  box-shadow: 0 16px 36px #161d191a;
+  background: #f4f5f5;
+  color: #101010;
+  font: 600 20px/1.25 'DM Sans', sans-serif;
+}
+.activation-toast span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #147d2d;
+  background: #d6fac8;
+}
+.activation-toast span svg { stroke-width: 3; }
+.activation-toast button { margin-left: auto; font-size: 22px; }
+@media (max-width: 900px) {
+  .activation-toast { top: 12px; right: 16px; }
+  .activation-home { top: 20px; left: 20px; }
+  .activation-home img { width: 148px; }
+}
+@media (max-width: 600px) {
+  .admin-activation { padding: 64px 14px 24px; }
+  .activation-card { padding: 28px 18px; }
+  .activation-brand { font-size: 21px; line-height: 28px; }
+  .activation-brand svg { font-size: 28px; }
+  .activation-card h1 { font-size: clamp(21px, 6vw, 26px); line-height: 1.25; margin: 18px 0 8px; }
+  .activation-card > p { font-size: 14px; line-height: 21px; }
+  .activation-instructions { padding: 13px; gap: 10px; margin: 20px 0; }
+  .activation-input { gap: 6px; padding-left: 10px; }
+  .activation-input input { font-size: 16px; }
+  .activation-input input::placeholder { font-size: 13px; }
+  .activation-input.is-readonly { padding-right: 8px; }
+  .activation-email { position: relative; }
+  .activation-input.is-readonly span { position: absolute; top: 0; right: 0; background: #ebebeb; padding-inline: 8px; }
+  .activation-toast { font-size: 17px; padding: 6px 8px 6px 12px; }
+  .activation-toast span { width: 34px; height: 34px; }
+}
+@media (max-width: 359px) {
+  .activation-card { padding-inline: 14px; }
+  .activation-input.is-readonly input { font-size: 13px; }
+  .activation-input input::placeholder { font-size: 12px; }
+}

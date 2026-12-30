@@ -137,6 +137,7 @@
   .ia-scrim { display: block; position: fixed; inset: var(--ia-top) 0 0; background: #13273c55; z-index: 19; }
   .internal-admin-sidebar { display: none; padding: 20px 16px; }
   .internal-admin-sidebar.is-open { display: flex; }
+  body:has(.internal-admin-sidebar.is-open) .pwa-install-snackbar { display: none; }
   .internal-admin-content, .internal-admin-content.is-overview { margin-left: 0; padding: 22px 24px 36px; }
 }
 
