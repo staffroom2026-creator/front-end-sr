@@ -6,7 +6,8 @@ import BrandLogo from '../components/BrandLogo';
 import { useAuth } from '../context/authContext.js';
 import { schoolSetupFlag } from '../context/useSchoolSetup';
 import { apiErrorMessage, diagnoseLoginConnection } from '../services/api';
-import { reloadLatestApp } from '../services/networkDiagnostics';
+import AuthRecovery from '../components/AuthRecovery';
+import useAppRelease from '../hooks/useAppRelease';
 import { authService } from '../services/authService';
 import { profileService } from '../services/profileService';
 
@@ -62,6 +63,7 @@ export default function SignIn() {
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
+  const outdated = useAppRelease();
   const [connectionIssue, setConnectionIssue] = useState(false);
 
   const redirectToVerification = async (email, customMessage = 'Your email has not been verified. A new verification code has been sent to your email.') => {
@@ -87,6 +89,7 @@ export default function SignIn() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (outdated || loading) return;
     setError('');
     setConnectionIssue(false);
     setLoading(true);
@@ -228,6 +231,7 @@ export default function SignIn() {
 
           <div className="auth-glass-box">
             <form onSubmit={handleSubmit} className="auth-form">
+              <AuthRecovery outdated={outdated} interrupted={connectionIssue} busy={loading} />
               {/* Email */}
               <input
                 id="signin-email"
@@ -307,14 +311,13 @@ export default function SignIn() {
               {error && (
                 <div className="error-message" role="alert" style={{ marginBottom: '12px', color: '#b91c1c', fontSize: '14px' }}>
                   {error}
-                  {connectionIssue && <div><button type="button" style={{ marginTop: '8px', color: '#006044', textDecoration: 'underline', fontWeight: 600, background: 'transparent', border: 0, cursor: 'pointer' }} onClick={() => reloadLatestApp({ serviceWorker: navigator.serviceWorker, cacheStorage: window.caches, location: window.location })}>Reload latest app</button></div>}
                 </div>
               )}
 
               <button
                 id="signin-submit-btn"
                 type="submit"
-                disabled={loading}
+                disabled={loading || outdated}
                 className="submit-btn"
                 style={{ backgroundColor: loading ? '#a8e6b8' : '#1CCB43' }}
               >

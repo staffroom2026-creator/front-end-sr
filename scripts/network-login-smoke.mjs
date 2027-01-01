@@ -6,12 +6,16 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-const mock=http(async(req,res)=>{for await(const _ of req){};const health=req.url==='/health';res.writeHead(health?200:401,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(health?{success:true,data:{service:'StaffRoom API'}}:{success:false,message:'Invalid email or password'}));});
+let stale = false;
+const mock=http(async(req,res)=>{for await(const _ of req){};if(req.url==='/staffroom-release.json'){
+  res.writeHead(200,{'Content-Type':'application/json'});
+  res.end(JSON.stringify({release: stale?'old-build-marker':JSON.parse(baseConfig.define['import.meta.env.VITE_STAFFROOM_RELEASE'])}));return;
+ }const health=req.url==='/health';res.writeHead(health?200:401,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(health?{success:true,data:{service:'StaffRoom API'}}:{success:false,message:'Invalid email or password'}));});
 await new Promise(r=>mock.listen(0,'127.0.0.1',r));
 const target='http://127.0.0.1:'+mock.address().port,port=5194;
 let vite,chrome,ws;const dir=await mkdtemp(path.join(tmpdir(),'staffroom-login-network-'));const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 try{
- vite=await createServer({...baseConfig,configFile:false,server:{host:'127.0.0.1',port,strictPort:true,proxy:Object.fromEntries(['/api','/auth','/health','/uploads'].map(k=>[k,{target,changeOrigin:true}]))}});
+ vite=await createServer({...baseConfig,configFile:false,server:{host:'127.0.0.1',port,strictPort:true,proxy:Object.fromEntries(['/api','/auth','/health','/uploads','/staffroom-release.json'].map(k=>[k,{target,changeOrigin:true}]))}});
  await vite.listen();
  chrome=spawn(process.env.CHROME_EXE||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',['--headless=new','--disable-gpu','--disable-background-networking','--disable-sync','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost','--no-proxy-server','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});
  let debug;for(let i=0;i<50;i++){try{debug=(await readFile(path.join(dir,'DevToolsActivePort'),'utf8')).split('\n')[0];break}catch{await sleep(300)}}assert.ok(debug);
@@ -32,5 +36,23 @@ try{
  await until("location.search.includes('_sr_refresh=')&&!!document.querySelector('#signin-email')");await submit();
  await until("document.body.innerText.includes('Invalid email or password')");
  assert.equal(await ev("document.body.innerText.includes('Reload latest app')"),false);
+ await cdp('Fetch.enable',{patterns:[{urlPattern:'*/api/auth/register*',requestStage:'Request'}]});
+ for(const role of ['teacher','school']){
+  await cdp('Page.navigate',{url:'http://127.0.0.1:'+port+'/signup?role='+role});
+  await until("!!document.querySelector('#signup-firstname')");
+  for(const [key,value] of Object.entries({firstname:'Demo',lastname:'Fixture',email:'fictional@example.invalid',phone:'08000000000',password:'Fake-Sr-Test9!', 'confirm-password':'Fake-Sr-Test9!'}))await fill('#signup-'+key,value);
+  await ev("document.querySelector('#signup-terms').click()");
+  await ev("document.querySelector('#signup-submit-btn').click()");
+  await until("document.body.innerText.includes('could not confirm your registration')&&document.body.innerText.includes('Reload latest app')");
+  assert.equal(await ev("document.querySelector('#signup-firstname').value"),'Demo');
+ }
+ await cdp('Fetch.disable');
+ stale = true;
+ await ev("window.dispatchEvent(new Event('focus'))");
+ await until("document.body.innerText.includes('newer version') && document.querySelector('#signup-submit-btn').disabled");
+ assert.equal(await ev("document.querySelector('#signup-firstname').value"),'Demo');
+ await cdp('Page.navigate',{url:'http://127.0.0.1:'+port+'/signin'});
+ await until("document.body.innerText.includes('newer version') && document.querySelector('#signin-submit-btn').disabled");
+ console.log('PASS: blocked stale login/signup, no automatic replay, recovery on both signup forms.');
  console.log('PASS: real browser interrupted login shows reachability-specific recovery, reloads latest app, and preserves ordinary credential errors.');
 }finally{if(ws)ws.close();if(chrome)chrome.kill();if(vite)await vite.close();await new Promise(r=>mock.close(r));}

@@ -49,3 +49,24 @@ export async function reloadLatestApp({ serviceWorker, cacheStorage, location } 
     }
   }
 }
+
+// A network failure, HTML fallback, or missing marker is not proof of an old app.
+export async function checkAppRelease(current, request = fetch) {
+  if (!current) return null;
+  let timer;
+  try {
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), 20000);
+    const response = await request('/staffroom-release.json', {
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const { release } = await response.json();
+    return typeof release === 'string' && /^[a-zA-Z0-9_-]{6,80}$/.test(release)
+      ? release !== current : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -12,6 +12,9 @@ import { featureService } from '../services/featureService';
 import { profileService } from '../services/profileService';
 import { accountService } from '../services/accountService';
 import { teacherInvitationService } from '../services/teacherInvitationService';
+import { recruitmentService } from '../services/recruitmentService';
+import useRecruitmentHistory from '../hooks/useRecruitmentHistory';
+import { teacherRecruitmentItems, interviewCategory, interviewState, safeMeetingLink } from '../services/recruitmentView';
 import schoolCampusImage from '../assets/school campus.webp';
 import { TEACHER_EXPERTISE_CATEGORIES, normalizeTeacherExpertise, toTeacherExpertisePayload } from '../services/teacherExpertiseService';
 import { apiErrorMessage, API_ORIGIN } from '../services/api';
@@ -477,7 +480,7 @@ const getInterviewStart = (interview = {}) => {
     if (twelveHourTime[3].toUpperCase() === 'PM') hour += 12;
     normalizedTime = `${String(hour).padStart(2, '0')}:${twelveHourTime[2]}`;
   }
-  const start = new Date(`${String(date).slice(0, 10)}T${normalizedTime}`);
+  const start = new Date(`${String(date).slice(0, 10)}T${normalizedTime}+01:00`);
   return Number.isNaN(start.getTime()) ? null : start;
 };
 
@@ -496,15 +499,7 @@ const getInvitationInterview = (invitation = {}) => {
   };
 };
 
-const getInterviewListCategory = (invitation = {}) => {
-  const interview = getInvitationInterview(invitation);
-  const status = [interview.status, invitation.status].filter(Boolean).join(' ').toLowerCase();
-  const response = String(interview.teacher_response || '').toLowerCase();
-  if (/cancel/.test(status) || response === 'declined') return 'cancelled';
-  if (/complete|attended/.test(status)) return 'completed';
-  const start = getInterviewStart(interview);
-  return start && start.getTime() < Date.now() ? 'completed' : 'upcoming';
-};
+const getInterviewListCategory = (invitation = {}) => interviewCategory(getInvitationInterview(invitation));
 
 const formatInterviewDateLabel = (value, options = {}) => {
   if (!value) return 'Date to be confirmed';
@@ -532,7 +527,7 @@ const formatInterviewTimeLabel = (value) => {
 };
 
 const getInterviewTimezoneSuffix = (interview = {}, time = '') => (
-  interview.timezone && !/WAT|UTC|GMT/i.test(String(time)) ? ` (${interview.timezone})` : ''
+  !/WAT|UTC|GMT/i.test(String(time)) ? ` (${interview.timezone || 'WAT'})` : ''
 );
 
 const formatDateInputValue = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -703,6 +698,7 @@ export default function TeacherDashboard() {
   const contentRef = useRef(null);
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const recruitmentHistory = useRecruitmentHistory(String(user?.user_id || user?.id || ''));
   const [activeTab, setActiveTab] = useState('dashboard');
   const [profileSubTab, setProfileSubTab] = useState('overview');
   const [showMoreInformationModal, setShowMoreInformationModal] = useState(false);
@@ -714,7 +710,10 @@ export default function TeacherDashboard() {
   const [isLoadingMoreJobs, setIsLoadingMoreJobs] = useState(false);
   const isLoadingMoreJobsRef = useRef(false);
   const [applications, setApplications] = useState([]);
-  const [selectedTeacherInvitation, setSelectedTeacherInvitation] = useState(null);
+  const [storedTeacherInvitation, setSelectedTeacherInvitation] = useState(null);
+  const selectedTeacherInvitation = storedTeacherInvitation?.kind === 'interview'
+    ? teacherRecruitmentItems(recruitmentHistory.data, jobs, applications, normalizeJobData).find(row => row.key === storedTeacherInvitation.key) || null
+    : storedTeacherInvitation;
   const [invitationResponseMessage, setInvitationResponseMessage] = useState('');
   const [showInvitationDeclineModal, setShowInvitationDeclineModal] = useState(false);
   const [showInterviewAcceptedModal, setShowInterviewAcceptedModal] = useState(false);
@@ -1312,142 +1311,11 @@ export default function TeacherDashboard() {
     }
     return fallbackJobs.slice(0, 5);
   }, [jobs, sortJobsByPreference]);
-  const upcomingInterviews = applications
-    .map((application) => {
-      const normalizedInterview = normalizeInterviewData(application.interview) || normalizeInterviewData(application) || null;
-      return { ...application, interview: normalizedInterview };
-    })
-    .filter((application) => {
-      const interview = normalizeInterviewData(application.interview) || null;
-      const start = getInterviewStart(interview || {});
-      const status = String(application.status || '').toLowerCase();
-      return Boolean(interview) && (status === 'shortlisted' || status === 'interviewing') && start && start.getTime() >= Date.now();
-    })
-    .sort((first, second) => {
-      const firstDate = getInterviewStart(first.interview || {})?.getTime?.() ?? 0;
-      const secondDate = getInterviewStart(second.interview || {})?.getTime?.() ?? 0;
-      return secondDate - firstDate;
-    })
-    .slice(0, 3);
-  const invitationItems = (() => {
-    const records = notifications.flatMap((notification, index) => {
-      let payload = notification.data || notification.metadata || notification.payload || {};
-      if (typeof payload === 'string') {
-        try {
-          payload = JSON.parse(payload);
-        } catch {
-          payload = {};
-        }
-      }
-      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) payload = {};
-
-      const searchableText = [
-        notification.type,
-        notification.title,
-        notification.description,
-        payload.type,
-        payload.title,
-      ].filter(Boolean).join(' ').toLowerCase();
-      const isInvitation = /\binvit(?:e|ed|ation|ations)\b/.test(searchableText);
-      if (!isInvitation) return [];
-
-      const isInterview = searchableText.includes('interview');
-      const job = payload.job && typeof payload.job === 'object' ? payload.job : {};
-      const applicationId = payload.application_id || notification.application_id;
-      const jobId = normalizeJobId(payload.job_id || payload.jobId || job.job_id || job.id || notification.job_id);
-      const application = applications.find((item) => (
-        (applicationId && String(item.application_id || item.id) === String(applicationId)) ||
-        (jobId && String(item.jobId) === jobId)
-      ));
-      const jobRecord = jobs.find((item) => normalizeJobId(item.job_id || item.id) === jobId) || null;
-      const receivedAt = notification.created_at || notification.sent_at || payload.created_at || '';
-      const expiresAt = payload.expires_at || payload.expiration_date || payload.deadline || notification.expires_at || '';
-      const expiryDate = expiresAt ? new Date(expiresAt) : null;
-      const expired = expiryDate && !Number.isNaN(expiryDate.getTime()) && expiryDate.getTime() < Date.now();
-      const invitationStatus = String(payload.invitation_status || notification.invitation_status || payload.status || '').toLowerCase();
-      const isApplied = Boolean(application && !isInterview);
-      const teacherInterviewResponse = String(application?.interview?.teacher_response || '').toLowerCase();
-      const isHistory = Boolean(
-        expired ||
-        isApplied ||
-        /expired|cancelled|canceled|declined|rejected|accepted|applied|completed|withdrawn|closed|reschedule_requested/.test(invitationStatus) ||
-        ['accepted', 'declined', 'reschedule_requested'].includes(teacherInterviewResponse)
-      );
-      const receivedDate = receivedAt ? new Date(receivedAt) : null;
-      const daysRemaining = expiryDate && !Number.isNaN(expiryDate.getTime())
-        ? Math.ceil((expiryDate.getTime() - Date.now()) / 86400000)
-        : null;
-
-      return [{
-        key: `notification-${notification.id || index}`,
-        invitationId: payload.invitation_id || notification.invitation_id || notification.id || '',
-        kind: isInterview ? 'interview' : 'apply',
-        school: payload.school_name || payload.school?.name || notification.school_name || notification.school || notification.sender_name || 'School invitation',
-        schoolLocation: payload.school?.location || payload.school_location || notification.school_location || jobRecord?.location || '',
-        schoolDetails: payload.school && typeof payload.school === 'object' ? payload.school : {},
-        role: job.title || payload.job_title || payload.position_title || payload.role_title || application?.title || 'Teaching opportunity',
-        receivedAt: receivedDate && !Number.isNaN(receivedDate.getTime())
-          ? receivedDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-          : notification.time || 'Recently',
-        receivedTimestamp: receivedDate && !Number.isNaN(receivedDate.getTime()) ? receivedDate.getTime() : 0,
-        expiresAt: expiryDate && !Number.isNaN(expiryDate.getTime()) ? expiryDate : null,
-        daysRemaining,
-        details: notification.description || payload.message || '',
-        status: isApplied ? 'Applied' : expired ? 'Expired' : invitationStatus || '',
-        isHistory,
-        jobId,
-        jobRecord,
-        jobPayload: job,
-        payload,
-        application,
-        notification,
-      }];
-    });
-
-    const notifiedInterviewKeys = new Set(records
-      .filter((record) => record.kind === 'interview')
-      .flatMap((record) => [
-        record.application ? `application-${record.application.id}` : '',
-        record.jobId ? `job-${record.jobId}` : '',
-      ])
-      .filter(Boolean));
-    const interviewRecords = applications
-      .filter((application) => {
-        const status = String(application.status || '').toLowerCase();
-        const interview = normalizeInterviewData(application.interview) || normalizeInterviewData(application) || null;
-        if (!interview || !/shortlisted|interviewing/.test(status)) return false;
-        const start = getInterviewStart(interview);
-        if (!start) return false;
-        return !notifiedInterviewKeys.has(`application-${application.id}`)
-          && !notifiedInterviewKeys.has(`job-${application.jobId}`);
-      })
-      .map((application) => {
-        const interview = normalizeInterviewData(application.interview) || normalizeInterviewData(application) || {};
-        const start = getInterviewStart(interview);
-        const isHistory = Boolean(
-          (start && start.getTime() < Date.now()) ||
-          ['accepted', 'declined', 'reschedule_requested'].includes(String(interview.teacher_response || '').toLowerCase())
-        );
-        return {
-          key: `interview-${application.id}`,
-          kind: 'interview',
-          school: application.school || 'School',
-          role: application.title || 'Teaching opportunity',
-          receivedAt: application.appliedDate || 'Recently',
-          receivedTimestamp: new Date(application.appliedAt || 0).getTime() || 0,
-          expiresAt: start,
-          daysRemaining: null,
-          details: `${interview.interview_date || ''}${interview.interview_time ? ` at ${interview.interview_time}` : ''}${interview.venue ? ` · ${interview.venue}` : interview.meeting_link ? ` · ${interview.meeting_link}` : ''}`,
-          status: isHistory ? 'Completed' : 'Invited to Interview',
-          isHistory,
-          jobId: normalizeJobId(application.jobId),
-          application,
-          notification: null,
-        };
-      });
-
-    return [...records, ...interviewRecords].sort((first, second) => second.receivedTimestamp - first.receivedTimestamp);
-  })();
+  const upcomingInterviews = (recruitmentHistory.data?.interviews || [])
+    .filter(row => interviewCategory(row) === 'upcoming' && getInterviewStart(row)?.getTime() >= Date.now())
+    .sort((a, b) => getInterviewStart(a).getTime() - getInterviewStart(b).getTime())
+    .slice(0, 3).map(row => ({ id: row.interview_id, school: row.school_name, title: row.job_title, interview: row }));
+  const invitationItems = teacherRecruitmentItems(recruitmentHistory.data, jobs, applications, normalizeJobData);
   const activeInvitations = invitationItems
     .filter((invitation) => !invitation.isHistory)
     .sort((first, second) => {
@@ -1526,58 +1394,25 @@ export default function TeacherDashboard() {
     setInvitationActionLoading(true);
     setInvitationResponseMessage('');
     try {
+      if (recruitmentHistory.error) throw new Error('Refresh recruitment history before responding.');
       if (invitation.kind === 'interview') {
-        const applicationId = invitation.application?.application_id || invitation.application?.id;
-        if (!applicationId) throw new Error('The application linked to this interview is not available.');
-        await applicationService.respondToInterview(applicationId, { action, ...extra });
+        if (!invitation.interviewId) throw new Error('Interview ID is not available.');
+        const record = getInvitationInterview(invitation);
+        const interviewAction = action === 'accept' && extra.proposed_date ? 'accept_proposed_time' : action;
+        const proposal = interviewAction === 'request_another_time' ? extra : {};
+        await recruitmentService.respond(invitation.interviewId, { action: interviewAction, version: record.version, ...proposal });
       } else {
         if (!invitation.invitationId) throw new Error('The invitation ID is not available.');
         await teacherInvitationService.respond(invitation.invitationId, { action });
       }
-      const status = action === 'decline'
-        ? 'declined'
-        : action === 'request_another_time'
-          ? 'reschedule_requested'
-          : 'accepted';
-      const interviewUpdate = action === 'request_another_time'
-        ? { requested_interview_date: extra.proposed_date, requested_interview_time: extra.proposed_time, reschedule_status: 'pending', reschedule_request: { proposed_date: extra.proposed_date, proposed_time: extra.proposed_time, status: 'pending' } }
-        : action === 'accept_proposed_time' || (action === 'accept' && extra.proposed_date)
-          ? { interview_date: extra.proposed_date, interview_time: extra.proposed_time, reschedule_status: 'approved', schedule_updated: true, school_proposed_interview_date: '', school_proposed_interview_time: '', alternative_interview_date: '', alternative_interview_time: '', alternative_proposal: {}, reschedule_proposal: {}, reschedule_request: {} }
-          : ['keep_current_time', 'withdraw_reschedule_request'].includes(action)
-            ? { reschedule_status: action === 'keep_current_time' ? 'declined' : 'withdrawn', school_proposed_interview_date: '', school_proposed_interview_time: '', alternative_interview_date: '', alternative_interview_time: '', alternative_proposal: {}, reschedule_proposal: {}, reschedule_request: {} }
-            : {};
-      setSelectedTeacherInvitation((current) => current ? ({
-        ...current,
-        status,
-        isHistory: true,
-        payload: invitation.kind === 'interview'
-          ? { ...(current.payload || {}), interview: { ...(current.payload?.interview || {}), ...interviewUpdate, teacher_response: status, status } }
-          : current.payload,
-        application: current.application ? {
-          ...current.application,
-          interview: { ...(current.application.interview || {}), ...interviewUpdate, teacher_response: status, status },
-        } : current.application,
-      }) : current);
-      if (invitation.notification) {
-        setNotifications((current) => current.map((notification) => {
-          if (String(notification.id) !== String(invitation.notification.id)) return notification;
-          let previousPayload = notification.data || notification.metadata || notification.payload || {};
-          if (typeof previousPayload === 'string') {
-            try { previousPayload = JSON.parse(previousPayload); } catch { previousPayload = {}; }
-          }
-          return {
-            ...notification,
-            invitation_status: status,
-            data: { ...(previousPayload && typeof previousPayload === 'object' ? previousPayload : {}), status, invitation_status: status },
-          };
-        }));
+      const result = await recruitmentHistory.reload();
+      if (!result) {
+        setSelectedTeacherInvitation(null);
+        setInvitationResponseMessage('Response saved. Refresh recruitment history to see the updated status.');
+        return;
       }
-      if (invitation.application) {
-        const applicationId = invitation.application.application_id || invitation.application.id;
-        setApplications((current) => current.map((application) => String(application.application_id || application.id) === String(applicationId)
-          ? { ...application, interview: { ...(application.interview || {}), ...interviewUpdate, teacher_response: status, status } }
-          : application));
-      }
+      const next = teacherRecruitmentItems(result, jobs, applications, normalizeJobData).find(row => row.key === invitation.key);
+      setSelectedTeacherInvitation(next || null);
       setInvitationResponseMessage(action === 'accept'
         ? extra.proposed_date ? 'You accepted the school’s proposed interview time.' : 'Your acceptance has been sent to the school.'
         : action === 'decline'
@@ -1596,6 +1431,7 @@ export default function TeacherDashboard() {
       setInterviewRescheduleModalOpen(false);
     } catch (error) {
       setInvitationResponseMessage(profileApiErrorMessage(error, 'Unable to send your response.'));
+      if (error?.response?.status === 409) { await recruitmentHistory.reload(); setSelectedTeacherInvitation(null); }
     } finally {
       setInvitationActionLoading(false);
     }
@@ -1622,18 +1458,18 @@ export default function TeacherDashboard() {
   };
 
   const renderInterviewList = () => {
-    const interviewCounts = ['upcoming', 'completed', 'cancelled'].reduce((counts, category) => ({
+    const interviewCounts = ['upcoming', 'awaiting', 'completed', 'cancelled'].reduce((counts, category) => ({
       ...counts,
       [category]: interviewInvitations.filter((invitation) => getInterviewListCategory(invitation) === category).length,
     }), {});
-    const tabLabels = { upcoming: 'Upcoming', completed: 'Completed', cancelled: 'Cancelled' };
+    const tabLabels = { upcoming: 'Upcoming', awaiting: 'Awaiting outcome', completed: 'Completed', cancelled: 'Cancelled' };
     const syncUpcomingInterviews = () => {
       const events = interviewInvitations
         .filter((invitation) => getInterviewListCategory(invitation) === 'upcoming')
         .map((invitation) => {
           const interview = getInvitationInterview(invitation);
           const start = getInterviewStart(interview);
-          if (!start) return '';
+          if (!start || start.getTime() < Date.now()) return '';
           const duration = Number(interview.duration_minutes || interview.duration || 45);
           const end = new Date(start.getTime() + Math.max(15, duration) * 60000);
           const formatDate = (date) => `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, '0')}${String(date.getUTCDate()).padStart(2, '0')}T${String(date.getUTCHours()).padStart(2, '0')}${String(date.getUTCMinutes()).padStart(2, '0')}00Z`;
@@ -1662,6 +1498,8 @@ export default function TeacherDashboard() {
           <div>
             <h1>My Interviews</h1>
             <p>Manage your scheduled interviews and view your interview history.</p>
+            {recruitmentHistory.error && <p role="alert">{recruitmentHistory.error} <button onClick={recruitmentHistory.reload}>Retry</button></p>}
+            {recruitmentHistory.loading && !recruitmentHistory.data && <p role="status">Loading interviews…</p>}
           </div>
           <div className="td-interview-list-header-actions">
             <button type="button" className="td-interview-calendar-button" onClick={syncUpcomingInterviews}>
@@ -1687,7 +1525,7 @@ export default function TeacherDashboard() {
 
         <section className="td-interview-list-section">
           <div className="td-interview-list-section-heading">
-            <div><h2>{tabLabels[interviewListTab]} Interviews</h2><p>{interviewListTab === 'upcoming' ? 'Your scheduled interviews. Get prepared and make a great impression.' : interviewListTab === 'completed' ? 'Review the interviews you have already attended.' : 'Interviews that were cancelled or declined.'}</p></div>
+            <div><h2>{tabLabels[interviewListTab]} Interviews</h2><p>{interviewListTab === 'upcoming' ? 'Your scheduled interviews. Get prepared and make a great impression.' : interviewListTab === 'awaiting' ? 'These interviews have passed. The school has not recorded the outcome yet.' : interviewListTab === 'completed' ? 'Review interviews with a recorded outcome.' : 'Interviews that were cancelled or declined.'}</p></div>
           </div>
 
           {visibleInterviewInvitations.length ? (
@@ -1698,14 +1536,12 @@ export default function TeacherDashboard() {
                 const time = interview.interview_time || interview.time || '';
                 const mode = String(interview.mode || interview.format || '');
                 const format = /video|online|virtual/i.test(mode) || interview.meeting_link ? 'Video interview' : /person|onsite|on-site/i.test(mode) || interview.venue ? 'In-person' : mode || 'Interview details pending';
-                const response = [interview.teacher_response, interview.status, invitation.status].filter(Boolean).join(' ').toLowerCase();
-                const confirmed = /accept|confirm|reschedule_requested/.test(response) || (!response && /shortlisted|interviewing/.test(String(invitation.application?.status || '').toLowerCase()));
-                const status = interviewListTab === 'cancelled' ? 'Cancelled' : interviewListTab === 'completed' ? 'Completed' : confirmed ? 'Confirmed' : 'Awaiting response';
+                const status = interviewState(interview);
                 return (
                   <article className="td-interview-list-card" key={invitation.key}>
                     <div className="td-interview-list-school-mark"><FiHome size={24} /></div>
                     <div className="td-interview-list-card-copy">
-                      <div className="td-interview-list-school-title"><h3>{invitation.school}</h3>{(invitation.schoolDetails?.verified || invitation.schoolDetails?.is_verified || invitation.payload?.school_verified) && <span className="td-interview-verified"><FiCheckCircle size={12} /> Verified</span>}</div>
+                      <div className="td-interview-list-school-title"><h3>{invitation.school}</h3>{(invitation.schoolDetails?.verified || invitation.schoolDetails?.is_verified || Number(invitation.payload?.school_verified)) && <span className="td-interview-verified"><FiCheckCircle size={12} /> Verified</span>}</div>
                       <p>{invitation.role}</p>
                       <div className="td-interview-list-meta"><span><FiCalendar size={14} /> {formatInterviewDateLabel(date, { short: true })}</span><span><FiClock size={14} /> {formatInterviewTimeLabel(time)}{getInterviewTimezoneSuffix(interview, time)}</span><span><FiVideo size={14} /> {format}</span></div>
                     </div>
@@ -1714,7 +1550,7 @@ export default function TeacherDashboard() {
                 );
               })}
             </div>
-          ) : (
+          ) : !recruitmentHistory.data ? null : (
             <div className="td-interview-empty-state"><span><FiCalendar size={24} /></span><h3>{interviewListSearch ? 'No interviews match your search' : `No ${interviewListTab} interviews yet`}</h3><p>{interviewListSearch ? 'Try another school name, role or interview format.' : interviewListTab === 'upcoming' ? 'When a school schedules an interview with you, the details will appear here.' : 'Your interview history will appear here.'}</p>{interviewListSearch && <button type="button" onClick={() => setInterviewListSearch('')}>Clear search</button>}</div>
           )}
         </section>
@@ -1744,32 +1580,26 @@ export default function TeacherDashboard() {
     const timeLabel = formatInterviewTimeLabel(timeValue);
     const duration = Number(interview.duration_minutes || interview.duration || payload.duration_minutes || 45);
     const interviewEndTimeLabel = interviewStart && timeValue && duration && !/[–—-]/.test(timeValue)
-      ? formatInterviewTimeLabel(new Date(interviewStart.getTime() + duration * 60000).toTimeString().slice(0, 5))
+      ? new Intl.DateTimeFormat('en', {hour:'numeric',minute:'2-digit',timeZone:'Africa/Lagos'}).format(new Date(interviewStart.getTime() + duration * 60000))
       : '';
-    const meetingLink = interview.meeting_link || interview.meeting_url || payload.meeting_link || payload.meeting_url || '';
+    const meetingLink = safeMeetingLink(interview.meeting_link || interview.meeting_url || payload.meeting_link || payload.meeting_url);
     const venue = interview.venue || interview.location || payload.venue || payload.interview_location || '';
     const modeValue = String(interview.mode || interview.format || payload.interview_mode || (meetingLink ? 'Video interview' : venue ? 'In-person' : 'Interview format to be confirmed'));
     const modeLabel = /video|online|virtual/i.test(modeValue) || meetingLink ? 'Video interview' : /person|onsite|on-site/i.test(modeValue) || venue ? 'In-person' : modeValue;
-    const response = [interview.teacher_response, interview.status, invitation.status].filter(Boolean).join(' ').toLowerCase();
     const category = getInterviewListCategory(invitation);
-    const rescheduleRequest = interview.reschedule_request || payload.reschedule_request || {};
-    const alternativeProposal = interview.alternative_proposal || interview.reschedule_proposal || payload.alternative_proposal || payload.reschedule_proposal || {};
-    const schoolRescheduleResponse = [interview.school_response, interview.reschedule_response, interview.reschedule_status, interview.schedule_response, alternativeProposal.status, rescheduleRequest.school_response, rescheduleRequest.status, payload.school_response, payload.reschedule_status].filter(Boolean).join(' ').toLowerCase();
-    const schoolProposedDate = interview.school_proposed_interview_date || interview.alternative_interview_date || interview.counterproposal_date || alternativeProposal.interview_date || alternativeProposal.date || payload.school_proposed_interview_date || payload.alternative_interview_date || '';
-    const schoolProposedTime = interview.school_proposed_interview_time || interview.alternative_interview_time || interview.counterproposal_time || alternativeProposal.interview_time || alternativeProposal.time || payload.school_proposed_interview_time || payload.alternative_interview_time || '';
-    const schoolProposalMarked = /alternative|counter.?propos|school.?propos|proposal/.test(schoolRescheduleResponse + response);
-    const hasSchoolAlternative = Boolean(schoolProposedDate || schoolProposedTime || (schoolProposalMarked && (interview.proposed_interview_date || payload.proposed_interview_date))) && (schoolProposalMarked || Boolean(schoolProposedDate || schoolProposedTime));
-    const isRescheduleRejected = !hasSchoolAlternative && /reschedule_requested/.test(String(interview.teacher_response || '').toLowerCase()) && /reject|declin|not_approved|not approved/.test(schoolRescheduleResponse);
-    const isReschedulePending = !hasSchoolAlternative && !isRescheduleRejected && (/reschedule_requested|reschedule pending|awaiting approval|pending approval/.test(response + ' ' + schoolRescheduleResponse) || /pending/.test(String(rescheduleRequest.status || '')) || (interview.requested_interview_date && /pending/.test(schoolRescheduleResponse)));
-    const isScheduleUpdated = (/approved|accepted|updated|confirmed/.test(schoolRescheduleResponse) && /reschedul|alternative|proposal/.test(`${schoolRescheduleResponse} ${response}`)) || /rescheduled/.test(response) || Boolean(interview.schedule_updated || interview.interview_updated_at || interview.rescheduled_at);
-    const requestedDate = interview.requested_interview_date || interview.requested_date || interview.proposed_date || rescheduleRequest.proposed_date || rescheduleRequest.date || payload.requested_interview_date || payload.proposed_date || '';
-    const requestedTime = interview.requested_interview_time || interview.requested_time || interview.proposed_time || rescheduleRequest.proposed_time || rescheduleRequest.time || payload.requested_interview_time || payload.proposed_time || '';
-    const proposedDate = schoolProposedDate || (hasSchoolAlternative ? interview.proposed_interview_date || interview.proposed_date || alternativeProposal.proposed_date || payload.proposed_interview_date || '' : '');
-    const proposedTime = schoolProposedTime || (hasSchoolAlternative ? interview.proposed_interview_time || interview.proposed_time || alternativeProposal.proposed_time || payload.proposed_interview_time || '' : '');
-    const confirmed = /accept|confirm|reschedule_requested/.test(response) || isReschedulePending || isRescheduleRejected || isScheduleUpdated || hasSchoolAlternative || (!response && /shortlisted|interviewing/.test(String(invitation.application?.status || '').toLowerCase()));
-    const statusLabel = category === 'cancelled' ? 'Cancelled' : category === 'completed' ? 'Completed' : confirmed ? 'Confirmed' : 'Awaiting response';
-    const schoolVerified = Boolean(school.verified || school.is_verified || payload.school_verified);
-    const interviewKey = String(invitation.application?.application_id || invitation.application?.id || invitation.invitationId || invitation.key);
+    const hasSchoolAlternative = interview.status === 'scheduled' && interview.proposed_by === 'school';
+    const isReschedulePending = interview.status === 'scheduled' && interview.proposed_by === 'teacher';
+    const isRescheduleRejected = false;
+    const isScheduleUpdated = false;
+    const requestedDate = isReschedulePending ? interview.proposed_date : '';
+    const requestedTime = isReschedulePending ? interview.proposed_time : '';
+    const proposedDate = hasSchoolAlternative ? interview.proposed_date : '';
+    const proposedTime = hasSchoolAlternative ? interview.proposed_time : '';
+    const confirmed = interview.teacher_response === 'accepted';
+    const canRespond = !['withdrawn','rejected','hired','closed'].includes(interview.application_status) && category === 'upcoming' && (Boolean(interviewStart && interviewStart.getTime() > Date.now()) || hasSchoolAlternative || isReschedulePending);
+    const statusLabel = interviewState(interview);
+    const schoolVerified = Boolean(school.verified || school.is_verified || Number(payload.school_verified));
+    const interviewKey = String(invitation.interviewId || invitation.key);
     const checklist = interviewChecklist[interviewKey] || loadInterviewChecklist(interviewKey);
     const completedCount = checklist.filter(Boolean).length;
     const instructions = payload.additional_instructions || payload.interview_instructions || interview.instructions || payload.message || invitation.details;
@@ -1880,12 +1710,12 @@ export default function TeacherDashboard() {
         setInvitationResponseMessage('Select at least one date and time that works for you.');
         return;
       }
-      if (selectedOptions.length > 3) {
-        setInvitationResponseMessage('Choose up to three options.');
+      if (selectedOptions.length > 1) {
+        setInvitationResponseMessage('Choose one date and time.');
         return;
       }
       const hasInvalidOption = selectedOptions.some((option) => (
-        !option.date || !option.time || new Date(`${option.date}T${option.time}:00`).getTime() <= Date.now()
+        !option.date || !option.time || new Date(`${option.date}T${option.time}:00+01:00`).getTime() <= Date.now()
       ));
       if (hasInvalidOption) {
         setInvitationResponseMessage('Choose a future date and time for each selected option.');
@@ -1916,13 +1746,13 @@ export default function TeacherDashboard() {
               <button type="button" className="td-interview-info-modal-close-icon" aria-label="Close reschedule request" autoFocus onClick={closeRescheduleModal}><FiX size={22} /></button>
             </header>
             <div className="td-interview-reschedule-modal-body">
-              <section className="td-interview-reschedule-suggestions"><div><h3>Suggested dates and times</h3><p>Select up to 3 options that work for you.</p></div><span>{selectedCount}/3 selected</span></section>
+              <section className="td-interview-reschedule-suggestions"><div><h3>Suggested dates and times</h3><p>Select one date and time (WAT) that works for you.</p></div><span>{selectedCount}/1 selected</span></section>
               <div className="td-interview-reschedule-options">
                 {rescheduleInterviewOptions.map((option) => (
                   <div className={`td-interview-reschedule-option ${option.selected ? 'is-selected' : ''}`} key={option.id}>
                     <label className="td-interview-reschedule-option-check"><input type="checkbox" checked={option.selected} onChange={(event) => {
-                      if (event.target.checked && selectedCount >= 3) {
-                        setInvitationResponseMessage('You can select up to three options.');
+                      if (event.target.checked && selectedCount >= 1) {
+                        setInvitationResponseMessage('Select one option.');
                         return;
                       }
                       updateRescheduleOption(option.id, 'selected', event.target.checked);
@@ -1939,7 +1769,7 @@ export default function TeacherDashboard() {
               <div className="td-interview-reschedule-char-count">{rescheduleInterviewDraft.message.length}/300</div>
               {invitationResponseMessage && <p className="td-interview-reschedule-error" role="alert">{invitationResponseMessage}</p>}
             </div>
-            <footer className="td-interview-reschedule-modal-footer"><button type="button" className="is-cancel" onClick={closeRescheduleModal}>Cancel</button><button type="submit" className="is-submit" disabled={invitationActionLoading}>{invitationActionLoading ? 'Sending…' : 'Send request'}</button></footer>
+            <footer className="td-interview-reschedule-modal-footer"><button type="button" className="is-cancel" onClick={closeRescheduleModal}>Cancel</button><button type="submit" className="is-submit" disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}>{invitationActionLoading ? 'Sending…' : 'Send request'}</button></footer>
           </form>
         </div>
       );
@@ -2023,32 +1853,33 @@ export default function TeacherDashboard() {
 
         {(isReschedulePending || isScheduleUpdated || isRescheduleRejected || hasSchoolAlternative || category === 'completed' || category === 'cancelled') && <section className={`td-interview-state-banner ${category === 'cancelled' ? 'is-cancelled' : category === 'completed' || isScheduleUpdated ? 'is-success' : 'is-pending'}`}>
           <span>{category === 'cancelled' ? <FiXCircle size={21} /> : category === 'completed' || isScheduleUpdated ? <FiCheckCircle size={21} /> : <FiClock size={21} />}</span>
-          <div><strong>{category === 'cancelled' ? 'Interview cancelled' : category === 'completed' ? 'Interview completed' : isScheduleUpdated ? 'Updated interview schedule' : isRescheduleRejected ? 'Original interview schedule remains' : hasSchoolAlternative ? 'Alternative interview time proposed' : 'Reschedule request pending'}</strong>
-            <p>{category === 'cancelled' ? `${invitation.school} has cancelled this interview. You do not need to take any further action.` : category === 'completed' ? 'You have attended this interview. The school will review all interviews and contact you with the next steps.' : isScheduleUpdated ? 'Your interview schedule has been updated. The confirmed date and time are shown below.' : isRescheduleRejected ? 'Your proposed reschedule was not approved. Your previously confirmed interview date and time remain unchanged.' : hasSchoolAlternative ? `${invitation.school} can’t accommodate your requested time, but has proposed an alternative interview schedule. Please review and respond.` : 'Your request for another interview time has been sent to the school and is awaiting approval. Your current interview schedule remains unchanged until a new time is confirmed.'}</p>
+          <div><strong>{category === 'cancelled' ? 'Interview cancelled' : category === 'completed' ? interview.status === 'no_show' ? 'Interview marked no-show' : 'Interview completed' : isScheduleUpdated ? 'Updated interview schedule' : isRescheduleRejected ? 'Original interview schedule remains' : hasSchoolAlternative ? 'Alternative interview time proposed' : 'Reschedule request pending'}</strong>
+            <p>{category === 'cancelled' ? interview.teacher_response === 'declined' ? 'You declined this interview.' : `${invitation.school} has cancelled this interview. You do not need to take any further action.` : category === 'completed' ? interview.status === 'no_show' ? 'The school marked this interview as a no-show.' : 'The school has recorded this interview as held.' : isScheduleUpdated ? 'Your interview schedule has been updated. The confirmed date and time are shown below.' : isRescheduleRejected ? 'Your proposed reschedule was not approved. Your previously confirmed interview date and time remain unchanged.' : hasSchoolAlternative ? `${invitation.school} can’t accommodate your requested time, but has proposed an alternative interview schedule. Please review and respond.` : 'Your request for another interview time has been sent to the school and is awaiting approval. Your current interview schedule remains unchanged until a new time is confirmed.'}</p>
           </div>
         </section>}
 
         <section className="td-interview-information-card"><h2><FiCalendar size={20} /> Interview Information</h2><div className="td-interview-information-grid">
           {isReschedulePending ? <>
-            <div><small>Current interview schedule</small><strong>{dateLabel} <span className="td-interview-inline-status is-confirmed">Confirmed</span></strong><small className="td-interview-cell-subline">{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}</small></div>
+            <div><small>Current interview schedule</small><strong>{dateLabel} <span className="td-interview-inline-status is-confirmed">{interview.previous_response === 'accepted' ? 'Confirmed' : 'Original time'}</span></strong><small className="td-interview-cell-subline">{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}</small></div>
             <div><small>Your requested schedule</small><strong>{formatInterviewDateLabel(requestedDate)} <span className="td-interview-inline-status is-awaiting">Awaiting approval</span></strong><small className="td-interview-cell-subline">{requestedTime ? `${formatInterviewTimeLabel(requestedTime)}${getInterviewTimezoneSuffix(interview, requestedTime)}` : 'Time requested with the school'}</small></div>
           </> : hasSchoolAlternative ? <>
-            <div><small>Current interview schedule</small><strong>{dateLabel} <span className="td-interview-inline-status is-confirmed">Confirmed</span></strong><small className="td-interview-cell-subline">{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}</small></div>
+            <div><small>Current interview schedule</small><strong>{dateLabel} <span className="td-interview-inline-status is-confirmed">{interview.previous_response === 'accepted' ? 'Confirmed' : 'Original time'}</span></strong><small className="td-interview-cell-subline">{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}</small></div>
             <div className="is-proposed"><small>School’s proposed time</small><strong>{formatInterviewDateLabel(proposedDate)}</strong><small className="td-interview-cell-subline">{formatInterviewTimeRange(proposedTime, duration)}{getInterviewTimezoneSuffix(interview, proposedTime)}</small></div>
           </> : <>
-            <div><small>Date</small><strong className={category === 'cancelled' ? 'is-struck-through' : ''}>{dateLabel}{category === 'completed' ? <span className="td-interview-inline-status is-confirmed">Completed</span> : category === 'cancelled' ? <span className="td-interview-inline-status is-cancelled">Cancelled</span> : isScheduleUpdated ? <span className="td-interview-inline-status is-confirmed">Updated</span> : confirmed && <span className="td-interview-inline-status is-confirmed">Confirmed</span>}</strong></div>
+            <div><small>Date</small><strong className={category === 'cancelled' ? 'is-struck-through' : ''}>{dateLabel}{category === 'completed' ? <span className="td-interview-inline-status is-confirmed">{statusLabel}</span> : category === 'cancelled' ? <span className="td-interview-inline-status is-cancelled">Cancelled</span> : isScheduleUpdated ? <span className="td-interview-inline-status is-confirmed">Updated</span> : confirmed && <span className="td-interview-inline-status is-confirmed">Confirmed</span>}</strong></div>
             <div><small>Time</small><strong className={category === 'cancelled' ? 'is-struck-through' : ''}>{timeLabel}{interviewEndTimeLabel ? ` – ${interviewEndTimeLabel}` : ''}{getInterviewTimezoneSuffix(interview, timeValue)}{isScheduleUpdated && <span className="td-interview-inline-status is-confirmed">Updated</span>}{category === 'cancelled' && <span className="td-interview-inline-status is-cancelled">Cancelled</span>}</strong></div>
           </>}
-          <div><small>Format</small><strong>{modeLabel}</strong></div><div><small>{meetingLink && category !== 'cancelled' ? 'Meeting link' : venue && category !== 'cancelled' ? 'Location' : 'Meeting link'}</small><strong className="td-interview-information-note">{category === 'cancelled' ? 'No meeting link (interview cancelled)' : meetingLink ? <a href={meetingLink} target="_blank" rel="noreferrer">Join interview <FiArrowRight size={13} /></a> : venue || 'A link will be shared by the school'}</strong></div>
+          <div><small>Format</small><strong>{modeLabel}</strong></div>{(interview.contact_name || interview.contact_email || interview.contact_phone) && <div><small>School contact</small><strong>{[interview.contact_name, interview.contact_email, interview.contact_phone].filter(Boolean).join(" · ")}</strong></div>}<div><small>{meetingLink && category !== 'cancelled' ? 'Meeting link' : venue && category !== 'cancelled' ? 'Location' : 'Meeting link'}</small><strong className="td-interview-information-note">{category === 'cancelled' ? 'No meeting link (interview cancelled)' : meetingLink ? <a href={meetingLink} target="_blank" rel="noreferrer">Join interview <FiArrowRight size={13} /></a> : venue || 'A link will be shared by the school'}</strong></div>
         </div><div className="td-interview-detail-actions">
-          {category !== 'completed' && category !== 'cancelled' && <button type="button" onClick={addToCalendar}><FiCalendar size={14} /> Add to Calendar</button>}
-          {hasSchoolAlternative ? <>
-            <button type="button" className="is-primary" onClick={() => handleInvitationResponse('accept', { proposed_date: proposedDate, proposed_time: proposedTime })} disabled={invitationActionLoading}><FiCheckCircle size={14} /> Accept Proposed Time</button>
+          {category === 'upcoming' && <button type="button" onClick={addToCalendar}><FiCalendar size={14} /> Add to Calendar</button>}
+          {recruitmentHistory.error && <p role="alert">Refresh recruitment history to respond.</p>}
+          {canRespond && (hasSchoolAlternative ? <>
+            <button type="button" className="is-primary" onClick={() => handleInvitationResponse('accept', { proposed_date: proposedDate, proposed_time: proposedTime })} disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}><FiCheckCircle size={14} /> Accept Proposed Time</button>
             <button type="button" className="is-secondary" onClick={openRescheduleModal}><FiClock size={14} /> Request Another Time</button>
-            <button type="button" className="is-secondary" onClick={() => handleInvitationResponse('keep_current_time')} disabled={invitationActionLoading}><FiXCircle size={14} /> Keep Current Time</button>
-          </> : isReschedulePending ? <button type="button" className="is-decline" onClick={() => handleInvitationResponse('withdraw_reschedule_request')} disabled={invitationActionLoading}><FiXCircle size={14} /> Withdraw Request</button>
-            : category === 'upcoming' && !confirmed ? <><button type="button" className="is-primary" onClick={() => handleInvitationResponse('accept')} disabled={invitationActionLoading}><FiCheckCircle size={14} /> Accept Interview</button><button type="button" className="is-decline" onClick={() => handleInvitationResponse('decline')} disabled={invitationActionLoading}><FiX size={14} /> Decline</button><button type="button" onClick={openRescheduleModal}><FiClock size={14} /> Request Reschedule</button></>
-              : category === 'upcoming' && <button type="button" onClick={openRescheduleModal}><FiClock size={14} /> Request Reschedule</button>}
+            <button type="button" className="is-secondary" onClick={() => handleInvitationResponse('keep_current_time')} disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}><FiXCircle size={14} /> Keep Current Time</button>
+          </> : isReschedulePending ? <button type="button" className="is-decline" onClick={() => handleInvitationResponse('withdraw_reschedule_request')} disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}><FiXCircle size={14} /> Withdraw Request</button>
+            : category === 'upcoming' && !confirmed ? <><button type="button" className="is-primary" onClick={() => handleInvitationResponse('accept')} disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}><FiCheckCircle size={14} /> Accept Interview</button><button type="button" className="is-decline" onClick={() => handleInvitationResponse('decline')} disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}><FiX size={14} /> Decline</button><button type="button" onClick={openRescheduleModal}><FiClock size={14} /> Request Reschedule</button></>
+              : category === 'upcoming' && <button type="button" onClick={openRescheduleModal}><FiClock size={14} /> Request Reschedule</button>)}
         </div>
           {interviewCalendarMessage && <p className="td-interview-inline-message" role="status">{interviewCalendarMessage}</p>}
           {invitationResponseMessage && <p className="td-interview-inline-message" role="status">{invitationResponseMessage}</p>}
@@ -2100,7 +1931,7 @@ export default function TeacherDashboard() {
       : 'Time to be confirmed';
     const interviewDuration = Number(interview.duration_minutes || interview.duration || payload.duration_minutes || 30);
     const interviewVenue = interview.venue || payload.venue || payload.interview_location || '';
-    const interviewLink = interview.meeting_link || interview.meeting_url || payload.meeting_link || payload.meeting_url || '';
+    const interviewLink = safeMeetingLink(interview.meeting_link || interview.meeting_url || payload.meeting_link || payload.meeting_url);
     const interviewMode = String(interview.mode || payload.interview_mode || (interviewLink ? 'online' : interviewVenue ? 'in-person' : '')).toLowerCase();
     const schoolCampus = school.campus || school.campus_name || payload.campus || payload.campus_name || '';
     const schoolDescription = school.description || payload.school_description || '';
@@ -2283,7 +2114,7 @@ export default function TeacherDashboard() {
                       <label>Preferred date<input type="date" value={rescheduleInterviewDraft.date} onChange={(event) => setRescheduleInterviewDraft((draft) => ({ ...draft, date: event.target.value }))} required /></label>
                       <label>Preferred time<input type="time" value={rescheduleInterviewDraft.time} onChange={(event) => setRescheduleInterviewDraft((draft) => ({ ...draft, time: event.target.value }))} required /></label>
                       <label>Message to the school<textarea rows="3" value={rescheduleInterviewDraft.message} onChange={(event) => setRescheduleInterviewDraft((draft) => ({ ...draft, message: event.target.value }))} placeholder="Add a note (optional)" /></label>
-                      <button type="submit" disabled={invitationActionLoading}>{invitationActionLoading ? 'Sending…' : 'Send request'}</button>
+                      <button type="submit" disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}>{invitationActionLoading ? 'Sending…' : 'Send request'}</button>
                     </form>
                   )}
                 </section>
@@ -2487,7 +2318,7 @@ export default function TeacherDashboard() {
                 <button
                   type="button"
                   className="td-invitation-confirm-decline-button"
-                  disabled={invitationActionLoading}
+                  disabled={invitationActionLoading || Boolean(recruitmentHistory.error)}
                   onClick={() => {
                     setShowInvitationDeclineModal(false);
                     void handleInvitationResponse('decline');
@@ -4552,6 +4383,7 @@ export default function TeacherDashboard() {
       if (isDirectInvitationApplication) {
         try {
           await teacherInvitationService.respond(selectedTeacherInvitation.invitationId, { action: 'accept' });
+          void recruitmentHistory.reload();
           setNotifications((current) => current.map((notification) => notification.id === selectedTeacherInvitation.notification?.id
             ? { ...notification, invitation_status: 'accepted' }
             : notification));
@@ -5436,7 +5268,7 @@ export default function TeacherDashboard() {
                     ) : (
                       <div className="td-interview-item">
                         <div className="td-int-info">
-                          <h4>No interviews scheduled</h4>
+                          <h4>{recruitmentHistory.error ? 'Interview history unavailable' : recruitmentHistory.loading && !recruitmentHistory.data ? 'Loading interviews…' : 'No interviews scheduled'}</h4>
                           <p>Your application pipeline will appear here.</p>
                         </div>
                       </div>
@@ -6117,7 +5949,9 @@ export default function TeacherDashboard() {
               )}
             </Motion.div>
           )}
-          {activeTab === 'invitations' && (
+          {activeTab === 'invitations' && recruitmentHistory.error && <p role="alert">{recruitmentHistory.error} <button type="button" onClick={recruitmentHistory.reload}>Retry</button></p>}
+        {activeTab === 'invitations' && recruitmentHistory.loading && !recruitmentHistory.data && <p role="status">Loading recruitment history…</p>}
+        {activeTab === 'invitations' && (
             selectedTeacherInvitation
               ? selectedTeacherInvitation.kind === 'interview' ? renderInterviewWorkspace() : renderTeacherInvitationDetails()
               : invitationListMode === 'interviews' ? renderInterviewList()
@@ -6189,7 +6023,7 @@ export default function TeacherDashboard() {
                     ))}
                   </div>
                 ) : (
-                  <div className="td-invitation-history-empty">You’re all caught up. New invitations that need a response will appear here.</div>
+                  <div className="td-invitation-history-empty">{recruitmentHistory.error ? 'Unable to load invitations.' : 'You’re all caught up. New invitations that need a response will appear here.'}</div>
                 )}
               </section>
 
