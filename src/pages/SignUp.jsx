@@ -5,6 +5,9 @@ import authHero from '../assets/auth-hero.webp';
 import BrandLogo from '../components/BrandLogo';
 import { useAuth } from '../context/authContext.js';
 import { apiErrorMessage } from '../services/api';
+import AuthRecovery from '../components/AuthRecovery';
+import useAppRelease from '../hooks/useAppRelease';
+import { isNetworkFailure } from '../services/networkDiagnostics';
 import './SignUp.css';
 
 const passwordRules = [
@@ -26,6 +29,8 @@ const accountFields = [
 
 export default function SignUp() {
   const navigate = useNavigate();
+  const outdated = useAppRelease();
+  const [interrupted, setInterrupted] = useState(false);
   const { register } = useAuth();
   const { state } = useLocation();
   const claimedSchool = state?.schoolClaim ? state.schoolName : '';
@@ -36,6 +41,7 @@ export default function SignUp() {
   const setRole = (nextRole) => {
     if (loading || role === nextRole) return;
     setError('');
+    setInterrupted(false);
     setShowPassword(false);
     setShowConfirm(false);
     setParams({ ...Object.fromEntries(params), role: nextRole }, { replace: true, state });
@@ -67,8 +73,9 @@ export default function SignUp() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setInterrupted(false);
 
-    if (loading) return;
+    if (loading || outdated) return;
     if (!form.firstName.trim() || !form.lastName.trim()) {
       setError('Enter your first and last name.');
       return;
@@ -115,7 +122,14 @@ export default function SignUp() {
       }
       navigate('/verify-email', { state: { email: emailToVerify, role } });
     } catch (err) {
-      setError(apiErrorMessage(err, 'Registration failed. Please try again.'));
+      if (isNetworkFailure(err)) {
+        setInterrupted(true);
+        setError(navigator.onLine === false
+          ? 'You are offline. Reconnect and check for a verification email before trying again.'
+          : 'We could not confirm your registration. Check for a verification email before trying again.');
+      } else {
+        setError(apiErrorMessage(err, 'Registration failed. Please try again.'));
+      }
     } finally {
       setLoading(false);
     }
@@ -167,6 +181,7 @@ export default function SignUp() {
             </div>
 
             <form onSubmit={handleSubmit} className="su-form" aria-describedby={isSchool ? 'school-signup-note' : undefined}>
+              <AuthRecovery outdated={outdated} interrupted={interrupted} busy={loading} />
               {error && <p className="su-error" role="alert">{error}</p>}
 
               {accountFields.map(([key, label, type, autoComplete]) => {
@@ -224,7 +239,7 @@ export default function SignUp() {
               </label>
 
               <button id="signup-submit-btn" type="submit"
-                disabled={loading || !agreedToTerms} className="su-submit-btn">
+                disabled={loading || outdated || !agreedToTerms} className="su-submit-btn">
                 {loading ? (
                   <><svg className="su-spin" width="16" height="16" fill="none" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />

@@ -12,11 +12,20 @@ const proxyTarget = resolveApiOrigin({
   development: true,
   configured: process.env.VITE_API_BASE_URL || localEnv.VITE_API_BASE_URL || '',
 })
+const release = process.env.VERCEL_GIT_COMMIT_SHA || Date.now().toString()
 export default defineConfig({
   define: {
+    'import.meta.env.VITE_STAFFROOM_RELEASE': JSON.stringify(release),
     'import.meta.env.VITE_STAFFROOM_VERCEL_ENV': JSON.stringify(process.env.VERCEL_ENV || ''),
   },
   plugins: [
+    {
+      name: 'staffroom-release',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'staffroom-release.json', source: JSON.stringify({ release }) })
+      },
+    },
     react(),
     tailwindcss(),
     pwaLaunch(),
@@ -56,7 +65,8 @@ export default defineConfig({
       },
       workbox: {
         cleanupOutdatedCaches: true,
-        navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/auth(?:\/|$)/, /^\/teachers(?:\/|$)/, /^\/uploads(?:\/|$)/, /^\/health(?:\/|$)/],
+        // Account pages must not reopen the worker's old HTML shell.
+        navigateFallbackDenylist: [/^\/(?:signin|signup|verify-email)(?:[/?]|$)/, /^\/api(?:\/|$)/, /^\/auth(?:\/|$)/, /^\/teachers(?:\/|$)/, /^\/uploads(?:\/|$)/, /^\/health(?:\/|$)/],
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,webp}'],
         // Only the device-specific iOS startup image is needed by each installation.
         globIgnores: ['startup/**'],

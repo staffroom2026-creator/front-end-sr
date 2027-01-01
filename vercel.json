@@ -169,6 +169,10 @@
                  ],
     "headers":  [
                     {
+                        "source": "/staffroom-release.json",
+                        "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+                    },
+                    {
                         "source":  "/",
                         "headers":  [
                                         {
