@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/authContext.js";
+import { useLocation } from "react-router-dom";
+import useDashboardHistory from "../hooks/useDashboardHistory";
 import { adminService } from "../services/adminService";
 import { apiErrorMessage, API_ORIGIN } from "../services/api";
 import { jobService } from "../services/jobService";
 import { applicationService } from "../services/applicationService";
 import { featureService } from "../services/featureService";
 import { profileService } from "../services/profileService";
+import { recruitmentService } from "../services/recruitmentService";
+import { interviewStart } from "../services/recruitmentView";
+import useRecruitmentHistory from "../hooks/useRecruitmentHistory";
+import SchoolRecruitmentHistory from "../components/SchoolRecruitmentHistory";
 import { accountService } from "../services/accountService";
 import BrandLogo from "../components/BrandLogo";
 import FeedbackButton from "../components/FeedbackButton";
@@ -216,7 +222,9 @@ const getNotificationGroups = (items) => {
 
 export default function AdminDashboard() {
   const { user, logout } = useAuth();
-  const invitedTeachersStorageKey = `staffroom_school_invited_teachers:${user?.user_id || user?.id || user?.email || "current"}`;
+  const location = useLocation();
+  const openSchoolProfile = location.pathname === "/school-dashboard" && location.state?.openSchoolProfile;
+
   const [stats, setStats] = useState({});
   const [verifications, setVerifications] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
@@ -230,9 +238,9 @@ export default function AdminDashboard() {
   const [error, setError] = useState("");
   const [statusUpdating, setStatusUpdating] = useState({});
   const [qualificationOpen, setQualificationOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(openSchoolProfile ? "settings" : "overview");
   const [previousTab, setPreviousTab] = useState("overview");
-  const [settingsSection, setSettingsSection] = useState("overview");
+  const [settingsSection, setSettingsSection] = useState(openSchoolProfile ? "profile" : "overview");
   const [adminProfileForm, setAdminProfileForm] = useState({
     firstName: "",
     lastName: "",
@@ -295,7 +303,6 @@ export default function AdminDashboard() {
   const [selectedJob, setSelectedJob] = useState(null);
   const [closingJobId, setClosingJobId] = useState(null);
   const [publishingDraftId, setPublishingDraftId] = useState(null);
-  const isRestoringAdminHistory = useRef(false);
   const [jobDetailView, setJobDetailView] = useState("detail");
   const [applicantFilter, setApplicantFilter] = useState("All");
   const [applicantPage, setApplicantPage] = useState(1);
@@ -338,14 +345,6 @@ export default function AdminDashboard() {
     personalMessage: "",
   });
   const teacherInviteChooserRef = useRef(null);
-  const [invitedTeacherIds, setInvitedTeacherIds] = useState(() => {
-    try {
-      const storedIds = JSON.parse(localStorage.getItem(invitedTeachersStorageKey) || "[]");
-      return Array.isArray(storedIds) ? storedIds.map(String) : [];
-    } catch {
-      return [];
-    }
-  });
   const [savedTeacherIds, setSavedTeacherIds] = useState([]);
   const [schoolLogoPreview, setSchoolLogoPreview] = useState("");
   const [schoolLogoFile, setSchoolLogoFile] = useState(null);
@@ -496,70 +495,38 @@ export default function AdminDashboard() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  useEffect(() => {
-    const historyKey = "admin-dashboard-view";
-    const currentState = window.history.state || {};
-
-    if (!currentState[historyKey]) {
-      window.history.replaceState(
-        { ...currentState, [historyKey]: { activeTab: "overview", settingsSection: "overview", jobDetailView: "detail" } },
-        "",
-        window.location.href,
-      );
-    }
-
-    const handlePopState = (event) => {
-      const dashboardView = event.state?.[historyKey];
-      if (!dashboardView) return;
-
-      isRestoringAdminHistory.current = true;
-      setActiveTab(dashboardView.activeTab || "overview");
-      setSettingsSection(dashboardView.settingsSection || "overview");
-      setJobDetailView(dashboardView.jobDetailView || "detail");
-      setSelectedJob(dashboardView.selectedJob || null);
-      setSelectedApplicant(dashboardView.selectedApplicant || null);
-      setSelectedTeacherProfile(dashboardView.selectedTeacherProfile || null);
-    };
-
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  useDashboardHistory({
+    initialTab: openSchoolProfile ? { activeTab: "settings", section: "profile" } : { activeTab: "overview" },
+    tab: {
+      activeTab: activeTab === "post-job" ? "jobs" : activeTab,
+      section: activeTab === "settings" ? settingsSection : undefined,
+    },
+    detailKey: activeTab === "post-job" ? "post-job"
+      : selectedJob || selectedApplicant || selectedTeacherProfile ? [
+        selectedJob?.job_id ?? selectedJob?.id, jobDetailView,
+        selectedApplicant?.application_id ?? selectedApplicant?.id,
+        selectedTeacherProfile?.user_id ?? selectedTeacherProfile?.id,
+      ] : null,
+    details: { activeTab, previousTab, jobDetailView, selectedJob, selectedApplicant, selectedTeacherProfile },
+    restore(tab, saved) {
+      setActiveTab(saved?.activeTab ?? tab.activeTab);
+      setPreviousTab(saved?.previousTab ?? "overview");
+      setSettingsSection(tab.section ?? "overview");
+      setJobDetailView(saved?.jobDetailView ?? "detail");
+      setSelectedJob(saved?.selectedJob ?? null);
+      setSelectedApplicant(saved?.selectedApplicant ?? null);
+      setSelectedTeacherProfile(saved?.selectedTeacherProfile ?? null);
+      setOpenJobMenuId(null);
+      setIsNotificationModalOpen(false);
+      setIsShortlistModalOpen(false);
+      setIsRejectModalOpen(false);
+      setIsTeacherInviteModalOpen(false);
+    },
+  });
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, [activeTab, settingsSection, jobDetailView, selectedJob, selectedApplicant, selectedTeacherProfile]);
-
-  useEffect(() => {
-    if (isRestoringAdminHistory.current) {
-      isRestoringAdminHistory.current = false;
-      return;
-    }
-
-    const historyKey = "admin-dashboard-view";
-    const currentView = window.history.state?.[historyKey];
-    const nextView = {
-      activeTab,
-      settingsSection,
-      jobDetailView,
-      selectedJob,
-      selectedApplicant,
-      selectedTeacherProfile,
-    };
-    const sameView = currentView
-      && currentView.activeTab === activeTab
-      && currentView.settingsSection === settingsSection
-      && currentView.jobDetailView === jobDetailView
-      && (currentView.selectedJob?.job_id || currentView.selectedJob?.id || null) === (selectedJob?.job_id || selectedJob?.id || null)
-      && (currentView.selectedApplicant?.application_id || currentView.selectedApplicant?.id || null) === (selectedApplicant?.application_id || selectedApplicant?.id || null)
-      && (currentView.selectedTeacherProfile?.user_id || null) === (selectedTeacherProfile?.user_id || null);
-    if (sameView) return;
-
-    window.history.pushState(
-      { ...(window.history.state || {}), [historyKey]: nextView },
-      "",
-      window.location.href,
-    );
-  }, [activeTab, jobDetailView, selectedApplicant, selectedJob, selectedTeacherProfile, settingsSection]);
 
   const toAssetUrl = (assetPath) => {
     if (!assetPath) return "";
@@ -647,6 +614,12 @@ export default function AdminDashboard() {
   const getSchoolJobId = (job) => job?.job_id || job?.id || "";
   const normalizedUserRole = String(user?.role || user?.user_role || user?.role_name || "").toLowerCase();
   const isSchool = normalizedUserRole === "school" || normalizedUserRole === "school_admin";
+  const recruitmentHistory = useRecruitmentHistory(isSchool ? [user?.school_id, user?.user_id || user?.id].filter(Boolean).join(':') : '');
+  const invitedTeacherIds = [...new Set([
+    ...(recruitmentHistory.data?.invitations || []),
+    ...(recruitmentHistory.data?.interviews || []),
+  ].map(row => String(row.teacher_user_id)))];
+
 
   const extractApiList = (response, keys = []) => {
     const payload = response?.data?.data ?? response?.data ?? response ?? {};
@@ -1466,12 +1439,12 @@ export default function AdminDashboard() {
       const payload = response?.data?.data ?? response?.data ?? {};
       const profile = payload?.profile || payload?.school_profile || payload?.school || {};
       const account = payload?.user || payload;
-      const mergedProfile = { ...account, ...profile };
+      const mergedProfile = profile.school_id ? profile : { ...account, ...profile };
 
       setSchoolProfile(mergedProfile);
       setSchoolNameValue(mergedProfile.school_name || schoolNameValue);
-      setEmailValue(mergedProfile.email || account.email || emailValue);
-      setPhoneValue(mergedProfile.phone || account.phone || phoneValue);
+      setEmailValue(mergedProfile.school_id ? (mergedProfile.email ?? '') : (mergedProfile.email || account.email || emailValue));
+      setPhoneValue(mergedProfile.school_id ? (mergedProfile.phone ?? '') : (mergedProfile.phone || account.phone || phoneValue));
       setWebsiteValue(mergedProfile.website || websiteValue);
       setAddressValue(mergedProfile.address || addressValue);
       setSchoolLogoPreview(toAssetUrl(mergedProfile.logo_url || mergedProfile.school_logo || mergedProfile.logo || schoolLogoPreview));
@@ -1798,15 +1771,15 @@ export default function AdminDashboard() {
       const payload = response?.data?.data ?? response?.data ?? {};
       const profile = payload?.profile ?? payload?.school_profile ?? payload?.school ?? payload?.data?.profile ?? {};
       const userProfile = payload?.user ?? payload?.data?.user ?? {};
-      const mergedProfile = { ...userProfile, ...profile };
+      const mergedProfile = profile.school_id ? profile : { ...userProfile, ...profile };
 
       setSchoolProfile(mergedProfile);
 
       const locationFromProfile = getSchoolLocation(mergedProfile);
 
-      const nextSchoolName = mergedProfile?.school_name || user?.school_name || user?.full_name || "";
-      const nextEmail = mergedProfile?.email || user?.email || "";
-      const nextPhone = mergedProfile?.phone || user?.phone || "";
+      const nextSchoolName = mergedProfile.school_id ? (mergedProfile.school_name ?? '') : (mergedProfile?.school_name || user?.school_name || user?.full_name || '');
+      const nextEmail = mergedProfile.school_id ? (mergedProfile.email ?? '') : (mergedProfile?.email || user?.email || '');
+      const nextPhone = mergedProfile.school_id ? (mergedProfile.phone ?? '') : (mergedProfile?.phone || user?.phone || '');
       const nextWebsite = mergedProfile?.website || user?.website || "";
       const nextAddress = [
         mergedProfile?.address,
@@ -2186,6 +2159,7 @@ export default function AdminDashboard() {
       };
 
       await applicationService.scheduleInterview(applicationId, payload);
+      void recruitmentHistory.reload();
       if (jobId) await loadApplicantsForJob(jobId);
       setApplicantsByJob((prev) => ({
         ...prev,
@@ -2385,15 +2359,6 @@ export default function AdminDashboard() {
   const allApplicants = Object.entries(applicantsByJob).flatMap(
     ([jobId, applicants]) => applicants.map((app) => ({ ...app, jobId })),
   );
-  const getInterviewStart = (interview = {}) => {
-    const date = interview.interview_date || interview.interviewDate || interview.date;
-    const time = interview.interview_time || interview.interviewTime || interview.time;
-    if (!date) return null;
-
-    const safeTime = time ? String(time).trim() : "00:00:00";
-    const start = new Date(`${date}T${safeTime}`);
-    return Number.isNaN(start.getTime()) ? null : start;
-  };
   const getApplicantDisplayStatus = (app = {}) => {
     const rawStatus = String(app.status || "").toLowerCase();
     if (rawStatus === "interviewing") return "shortlisted";
@@ -2407,28 +2372,7 @@ export default function AdminDashboard() {
     const status = String(app.status || app.interview?.status || "").toLowerCase();
     return status === "shortlisted" || status === "interviewing";
   });
-  const upcomingInterviews = allApplicants
-    .map((app) => {
-      const interview = normalizeInterviewPayload(app.interview || app) || null;
-      return { ...app, interview };
-    })
-    .filter((app) => {
-      const status = String(app.status || app.interview?.status || "").toLowerCase();
-      const interview = app.interview || null;
-      if (!interview || (status !== "shortlisted" && status !== "interviewing")) {
-        return false;
-      }
 
-      const interviewStart = getInterviewStart(interview);
-      return interviewStart && interviewStart.getTime() >= Date.now();
-    })
-    .sort((a, b) => {
-      const aDate = getInterviewStart(a.interview || {})?.getTime?.() ?? 0;
-      const bDate = getInterviewStart(b.interview || {})?.getTime?.() ?? 0;
-      return bDate - aDate;
-    })
-    .slice(0, 3);
-  const scheduledInterviews = upcomingInterviews;
 
   const openShortlistedApplicants = () => {
     const shortlistedJobId = shortlistedCandidates[0]?.jobId;
@@ -2507,7 +2451,7 @@ export default function AdminDashboard() {
             ["Active Jobs", activeJobs, FiBriefcase],
             ["Total Applicants", totalApplicants, FiUsers],
             ["Shortlisted", shortlistedApplicants, FiCheckCircle],
-            ["Upcoming Interviews", scheduledInterviews.length, FiCalendar],
+            ["Upcoming Interviews", recruitmentHistory.data ? recruitmentHistory.data.interviews.filter(row => row.status === "scheduled" && row.teacher_response !== "declined" && interviewStart(row)?.getTime() >= Date.now()).length : "—", FiCalendar],
           ].map(([label, value, Icon]) => (
             <div key={label} className="school-stat-card">
               <span>{label}</span>
@@ -2627,45 +2571,8 @@ export default function AdminDashboard() {
           </div>
         </section>
 
-        <section className="school-overview-section school-interviews-section">
-          <div className="school-section-heading">
-            <h3>Upcoming Interviews</h3>
-            <FiCalendar size={15} />
-          </div>
-          {scheduledInterviews.length > 0 ? scheduledInterviews.map((app, index) => {
-            const job = jobs.find((item) => String(item.job_id || item.id) === String(app.jobId));
-            const interview = app.interview || {};
-            const interviewDate = interview.interview_date || interview.date || "Date not provided";
-            const interviewTime = interview.interview_time || interview.time || "Time not provided";
-            const interviewLocation = interview.venue || interview.meeting_link || interview.location || "Interview location not provided";
-            const interviewWhen = [interviewDate, interviewTime].filter(Boolean).join(" ");
-
-            return (
-              <div className="school-interview-row" key={app.application_id || app.id || index}>
-                <div className="school-interview-main">
-                  <span className="school-interview-icon"><FiCalendar size={15} /></span>
-                  <div className="school-interview-copy">
-                    <strong>{app.teacher_name || app.teacher_email || "Applicant"}</strong>
-                    <small>{job?.title || "Teaching opportunity"}</small>
-                    <small>{interviewLocation}</small>
-                  </div>
-                </div>
-                <span className="school-interview-time">{interviewWhen || "Schedule pending"}</span>
-              </div>
-            );
-          }) : (
-            <div className="school-empty-interviews">
-              <span><FiCalendar size={15} /></span>
-              <div>
-                <strong>No shortlisted interviews scheduled</strong>
-                <small>Upcoming interview slots for shortlisted candidates will appear here.</small>
-              </div>
-            </div>
-          )}
-          <button type="button" className="school-schedule-button" onClick={openShortlistedApplicants}>
-            View Shortlisted Candidates
-          </button>
-        </section>
+        <SchoolRecruitmentHistory history={recruitmentHistory} />
+        <button type="button" className="school-schedule-button" onClick={openShortlistedApplicants}>View Shortlisted Candidates</button>
 
       </div>
     );
@@ -4862,13 +4769,7 @@ export default function AdminDashboard() {
           ? { job_id: teacherInviteJobId }
           : {}),
       });
-      const nextInvitedTeacherIds = [...new Set([...invitedTeacherIds, String(teacherId)])];
-      setInvitedTeacherIds(nextInvitedTeacherIds);
-      try {
-        localStorage.setItem(invitedTeachersStorageKey, JSON.stringify(nextInvitedTeacherIds));
-      } catch {
-        // Keep the successful invitation even if browser storage is unavailable.
-      }
+      void recruitmentHistory.reload();
       setIsTeacherInviteModalOpen(false);
       setTeacherInviteJobId("");
       showSnackbar(
@@ -4917,43 +4818,25 @@ export default function AdminDashboard() {
       return;
     }
 
-    const schoolName = user?.school_name || schoolProfile?.school_name || user?.full_name || "Your school";
     const jobTitle = job.title || job.role_title || "Open opportunity";
-    const interviewDetails = [
-      `Interview invitation for ${jobTitle}`,
-      `Interview format: ${teacherInterviewForm.interviewMode === "virtual" ? "Video / Online" : "In-person"}`,
-      `Date: ${teacherInterviewForm.interviewDate}`,
-      `Time: ${teacherInterviewForm.interviewTime}`,
-      `Duration: ${teacherInterviewForm.duration} minutes`,
-      teacherInterviewForm.interviewMode === "virtual"
-        ? `Platform: ${teacherInterviewForm.platform}\nMeeting link: ${teacherInterviewForm.meetingLink.trim()}`
-        : `Venue: ${teacherInterviewForm.venue.trim()}`,
-      teacherInterviewForm.preparationNotes.trim()
-        ? `Preparation notes: ${teacherInterviewForm.preparationNotes.trim()}`
-        : "",
-      teacherInterviewForm.directContactVisibility
-        ? `Institutional contact: ${teacherInterviewForm.contactName.trim()}${teacherInterviewForm.contactEmail.trim() ? ` · ${teacherInterviewForm.contactEmail.trim()}` : ""}${teacherInterviewForm.contactPhone.trim() ? ` · ${teacherInterviewForm.contactPhone.trim()}` : ""}`
-        : "Institutional contact details will be shared after the candidate responds.",
-      `Sent by ${schoolName}.`,
-    ].filter(Boolean).join("\n");
-    const message = [
-      teacherInterviewForm.personalMessage.trim(),
-      interviewDetails,
-    ].filter(Boolean).join("\n\n");
-
     try {
       setTeacherInterviewSubmitting(true);
-      await profileService.inviteTeacher(teacherId, {
-        message,
+      await recruitmentService.inviteInterview(teacherId, {
         job_id: teacherInviteJobId,
+        interview_date: teacherInterviewForm.interviewDate,
+        interview_time: teacherInterviewForm.interviewTime,
+        interview_type: teacherInterviewForm.interviewMode === "virtual" ? "virtual" : "physical",
+        duration: Number(teacherInterviewForm.duration),
+        platform: teacherInterviewForm.interviewMode === "virtual" ? teacherInterviewForm.platform : "",
+        meeting_link: teacherInterviewForm.interviewMode === "virtual" ? teacherInterviewForm.meetingLink.trim() : "",
+        venue: teacherInterviewForm.interviewMode === "in_person" ? teacherInterviewForm.venue.trim() : "",
+        instructions: teacherInterviewForm.preparationNotes.trim(),
+        candidate_message: teacherInterviewForm.personalMessage.trim(),
+        contact_name: teacherInterviewForm.directContactVisibility ? teacherInterviewForm.contactName.trim() : "",
+        contact_email: teacherInterviewForm.directContactVisibility ? teacherInterviewForm.contactEmail.trim() : "",
+        contact_phone: teacherInterviewForm.directContactVisibility ? teacherInterviewForm.contactPhone.trim() : "",
       });
-      const nextInvitedTeacherIds = [...new Set([...invitedTeacherIds, String(teacherId)])];
-      setInvitedTeacherIds(nextInvitedTeacherIds);
-      try {
-        localStorage.setItem(invitedTeachersStorageKey, JSON.stringify(nextInvitedTeacherIds));
-      } catch {
-        // Keep the successful invitation even if browser storage is unavailable.
-      }
+      void recruitmentHistory.reload();
       try {
         localStorage.removeItem(
           `staffroom_interview_invite_draft:${user?.user_id || user?.id || "current"}:${teacherId}`,
@@ -6092,6 +5975,8 @@ export default function AdminDashboard() {
 
     return (
       <div className="school-teachers-page">
+        {teacherTab === "invited" && recruitmentHistory.error && <p role="alert">{recruitmentHistory.error} <button type="button" onClick={recruitmentHistory.reload}>Retry</button></p>}
+        {teacherTab === "invited" && recruitmentHistory.loading && !recruitmentHistory.data && <p role="status">Loading invited teachers…</p>}
         {selectedTeacherProfileError ? (
           <div className="school-teacher-profile-error" role="alert">
             <button type="button" className="school-summary-back-btn" onClick={() => { setSelectedTeacherProfileError(""); setTeacherProfileTarget(null); }}>

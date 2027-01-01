@@ -12,9 +12,12 @@ import ScrollReveal from './components/ScrollReveal';
 import ScrollToTop from './components/ScrollToTop';
 import PwaInstallSnackbar from './components/PwaInstallSnackbar';
 import ProtectedRoute from './components/ProtectedRoute';
+import PersonalAccount from './pages/PersonalAccount';
 import PublicRoute from './components/PublicRoute';
 import SignIn from './pages/SignIn';
 import AdminSignIn from './pages/AdminSignIn';
+import SchoolGuestAccess from './pages/SchoolGuestAccess';
+import InternalAdminActivation from './pages/InternalAdminActivation';
 import SignUp from './pages/SignUp';
 import ForgotPassword from './pages/ForgotPassword';
 import CheckEmail from './pages/CheckEmail';
@@ -25,6 +28,7 @@ import VerifyPhone from './pages/VerifyPhone';
 import TeacherInfo from './pages/TeacherInfo';
 import FirstSuccessStep from './pages/FirstSuccessStep';
 import SchoolInfo from './pages/SchoolInfo';
+import SchoolSetupComplete from './pages/SchoolSetupComplete';
 const TeacherDashboard = lazy(() => import('./pages/TeacherDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const InternalAdminDashboard = lazy(() => import('./pages/InternalAdminDashboard'));
@@ -56,7 +60,7 @@ function LandingPage() {
 
 function DashboardLoader({ label = 'Dashboard' }) {
   return (
-    <div role="status" aria-label={label} style={{
+    <div data-launch-pending="" role="status" aria-label={label} style={{
       minHeight: '100vh',
       background: '#f6f8f7',
       display: 'grid',
@@ -135,6 +139,9 @@ function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/signin" element={<PublicRoute><SignIn /></PublicRoute>} />
         <Route path="/admin-signin" element={<PublicRoute><AdminSignIn /></PublicRoute>} />
+              <Route path="/internal-admin/signin" element={<AdminSignIn />} />
+              <Route path="/internal-admin/activate" element={<InternalAdminActivation />} />
+              <Route path="/school-access" element={<SchoolGuestAccess />} />
         <Route path="/signup" element={<PublicRoute><SignUp /></PublicRoute>} />
         <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
         <Route path="/check-email" element={<PublicRoute><CheckEmail /></PublicRoute>} />
@@ -144,7 +151,16 @@ function App() {
         <Route path="/verify-phone" element={<PublicRoute><VerifyPhone /></PublicRoute>} />
         <Route path="/teacher-info" element={<ProtectedRoute allowedRoles={['teacher']}><TeacherInfo /></ProtectedRoute>} />
         <Route path="/1st-success-step" element={<PublicRoute><FirstSuccessStep /></PublicRoute>} />
-        <Route path="/sch-info" element={<PublicRoute><SchoolInfo /></PublicRoute>} />
+        <Route path="/sch-info" element={
+          <ProtectedRoute allowedRoles={['user', 'school', 'school_admin']}>
+            <SchoolInfo />
+          </ProtectedRoute>
+        } />
+        <Route path="/sch-info/complete" element={
+          <ProtectedRoute allowedRoles={['school', 'school_admin']} requireSchoolProfile>
+            <SchoolSetupComplete />
+          </ProtectedRoute>
+        } />
         <Route
           path="/teacher-dashboard"
           element={
@@ -155,6 +171,7 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/account" element={<ProtectedRoute allowedRoles={['user']}><PersonalAccount /></ProtectedRoute>} />
         <Route path="/application-submitted" element={<ApplicationSubmitted />} />
         <Route
           path="/internal-admin-dashboard"
@@ -179,7 +196,7 @@ function App() {
         <Route
           path="/school-dashboard"
           element={
-            <ProtectedRoute allowedRoles={['school']} requireSchoolProfile>
+            <ProtectedRoute allowedRoles={['school', 'school_admin']} requireSchoolProfile>
               <Suspense fallback={<DashboardLoader label="School dashboard" />}>
                 <AdminDashboard />
               </Suspense>

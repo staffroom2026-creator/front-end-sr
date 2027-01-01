@@ -24,7 +24,7 @@ export default function ForSchools() {
             Staffroom helps private schools simplify recruitment, discover qualified educators faster, and build stronger academic teams through a more structured hiring process.
           </p>
           <Link 
-            to="/signup" 
+            to="/signup?role=school"
             className="inline-block bg-primary hover:bg-primary-dark text-white px-8 py-4 rounded-xl font-bold transition-transform hover:scale-105 active:scale-95 shadow-lg shadow-primary/25 text-sm md:text-base"
           >
             Create School Account
@@ -177,7 +177,7 @@ export default function ForSchools() {
             Join a growing network of educators connecting with schools through Staffroom.
           </p>
           <Link 
-            to="/signup" 
+            to="/signup?role=school"
             className="inline-block bg-primary hover:bg-primary-dark text-white px-10 py-3.5 rounded-xl font-bold transition-transform hover:scale-105 active:scale-95 shadow-md shadow-primary/25"
           >
             Sign Up

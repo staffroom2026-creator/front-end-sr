@@ -1,10 +1,19 @@
 import axios from 'axios';
+import { recordNetworkObservation } from './processObservations';
 
-const DEFAULT_API_BASE_URL = 'https://api.staffroomng.com';
+import { isTeamPreviewHost, resolveApiOrigin } from './apiEnvironment';
+import { connectionMessage, diagnoseConnection, isNetworkFailure } from './networkDiagnostics';
+
 const HTML_MARKER = '<!doctype html>';
-const resolvedBaseUrl = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL;
-export const API_ORIGIN = resolvedBaseUrl.replace(/\/$/, '');
-export const API_BASE_URL = import.meta.env.DEV ? '' : resolvedBaseUrl.replace(/\/$/, '');
+const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+export const API_ORIGIN = resolveApiOrigin({
+  hostname,
+  development: import.meta.env.DEV,
+  configured: import.meta.env.VITE_API_BASE_URL,
+  vercelEnvironment: import.meta.env.VITE_STAFFROOM_VERCEL_ENV,
+});
+// Same-origin Vite/Vercel team proxies preserve the guest session cookies.
+export const API_BASE_URL = import.meta.env.DEV || isTeamPreviewHost(hostname) ? '' : API_ORIGIN;
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
@@ -29,7 +38,7 @@ const clearAuthState = (shouldRedirect = false) => {
 
   if (shouldRedirect) {
     const currentPath = window.location.pathname;
-    const authPages = ['/signin', '/signup', '/verify-email'];
+    const authPages = ['/signin', '/signup', '/verify-email', '/internal-admin/activate'];
 
     if (!authPages.includes(currentPath)) {
       window.location.href = '/signin';
@@ -80,7 +89,8 @@ const normalizeApiError = (error) => {
 api.interceptors.request.use((config) => {
   const token = getToken();
 
-  if (token) {
+  const publicAuth = /^\/(?:api\/)?auth\/(?:login|register|register_sch|verify-email|resend-verification|forgot-password|verify-reset-otp|reset-password)\/?$/.test(String(config.url || '').split('?')[0]);
+  if (token && !publicAuth) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -107,6 +117,7 @@ api.interceptors.response.use(
   },
   (error) => {
     const status = error?.response?.status;
+    if (!error?.response && error?.config) recordNetworkObservation(error.config);
 
     if (status === 401) {
       clearAuthState(true);
@@ -123,8 +134,25 @@ api.interceptors.response.use(
   }
 );
 
+export const diagnoseLoginConnection = async (error) => {
+  const result = await diagnoseConnection(error, {
+    online: typeof navigator !== 'undefined' ? navigator.onLine : undefined,
+    probe: async () => {
+      // Separate instance: health probes never send user tokens or run auth interceptors.
+      const response = await axios.get(`${API_BASE_URL}/health`, {
+        timeout: 6000, headers: { Accept: 'application/json' }, validateStatus: () => true,
+      });
+      const body = response.data;
+      return typeof body === 'object' && body !== null && response.status < 500;
+    },
+  });
+  if (result) console.warn('Staffroom connection check', { state: result.state, code: error?.code || 'NETWORK', apiOrigin: API_ORIGIN, pageOrigin: typeof window !== 'undefined' ? window.location.origin : '' });
+  return result;
+};
+
 export const apiErrorMessage = (error, fallback = 'Something went wrong.') => {
   if (!error) return fallback;
+  if (isNetworkFailure(error)) return connectionMessage(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'unreachable');
 
   const responseData = error?.response?.data ?? {};
   const errors = responseData?.errors ?? {};

@@ -2,6 +2,9 @@ import { api } from './api';
 
 export const profileService = {
   getMe: () => api.get('/api/profiles/me'),
+  searchSchools: (search, signal) => api.get('/api/schools', { params: { search }, signal }),
+  createSchool: (payload) => api.post('/api/schools', payload),
+  claimSchool: (schoolId, payload) => api.post(`/api/schools/${encodeURIComponent(schoolId)}/claim`, payload),
   getSchool: (schoolUserId) => api.get(`/api/schools/${encodeURIComponent(schoolUserId)}`),
   getProfileViews: (params = {}) => api.get('/api/profiles/teacher/profile-views', { params }),
   updateTeacher: (payload) => api.put('/api/profiles/teacher', payload),
